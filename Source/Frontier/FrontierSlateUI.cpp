@@ -969,6 +969,33 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 				]
 			]
 
+			// Bottom-left active temporary plaza buffs pill (Speed / LowGrav / FastReload countdown)
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Bottom)
+			.Padding(FMargin(28.0f, 0.0f, 0.0f, 134.0f))
+			[
+				SNew(SBorder)
+				.Visibility_Lambda([Owner = OwnerController]()
+				{
+					return (Owner.IsValid() && !Owner->GetActiveBuffsSummary().IsEmpty())
+						? EVisibility::HitTestInvisible
+						: EVisibility::Collapsed;
+				})
+				.BorderImage(WhiteBrush)
+				.BorderBackgroundColor(FrontierPalette::Ink)
+				.Padding(FMargin(12.0f, 5.0f))
+				[
+					SNew(STextBlock)
+					.Text_Lambda([Owner = OwnerController]()
+					{
+						return Owner.IsValid() ? FText::FromString(Owner->GetActiveBuffsSummary()) : FText::GetEmpty();
+					})
+					.Font(MakeFont(12.0f, true))
+					.ColorAndOpacity(FrontierPalette::Aqua)
+				]
+			]
+
 			// Bottom-left Arena Vitals card (Shield + Health; non-progression per-run)
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Left)
@@ -1949,13 +1976,18 @@ int32 SFrontierOverlayWidget::OnPaint(
 			}
 			if (PC && PC->IsHoldingScopeBreath())
 			{
-				const FVector2D SteadyPos(Center.X - 36.0f, Center.Y + Radius * 0.62f);
-				FSlateDrawElement::MakeText(
+				const FVector2D PillSize(92.0f, 24.0f);
+				const FVector2D PillPos(Center.X - PillSize.X * 0.5f, Center.Y + Radius * 0.62f);
+				FSlateDrawElement::MakeBox(
 					OutDrawElements, LayerId,
-					AllottedGeometry.ToPaintGeometry(FVector2D(120.0f, 24.0f), FSlateLayoutTransform(SteadyPos)),
+					AllottedGeometry.ToPaintGeometry(PillSize, FSlateLayoutTransform(PillPos)),
+					WhiteBrush, ESlateDrawEffect::None, FrontierPalette::Ink);
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId + 1,
+					AllottedGeometry.ToPaintGeometry(PillSize, FSlateLayoutTransform(PillPos + FVector2D(16.0f, 3.0f))),
 					TEXT("屏息稳狙"), MakeFont(14.0f, true), ESlateDrawEffect::None, FrontierPalette::Gold);
 			}
-			++LayerId;
+			LayerId += 2;
 		}
 
 		// Convert viewport pixel coordinates to local Slate space cleanly across any resolution & DPI curve

@@ -1087,6 +1087,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	{
 		if (Magazine <= 0)
 		{
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::EmptyClick, bMuted);
+			}
 			TryReload(bMuted);
 			return false;
 		}

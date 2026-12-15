@@ -71,6 +71,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
 	int32 GetGrappleUseCount() const { return GrappleUses; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
+	float GetSpeedBoostRemaining() const { return SpeedBoostRemaining; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
+	float GetLowGravityRemaining() const { return LowGravityRemaining; }
+
 private:
 	AFrontierInteractableActor* SpawnOneProp(
 		EFrontierPropKind Kind,

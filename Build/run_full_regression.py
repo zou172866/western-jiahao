@@ -1,6 +1,6 @@
-"""Sequential full-regression runner for Frontier UE 5.9.
-Runs every legacy Stage 1-5 & Phase 1-3 PIE verification suite + standalone -JiahaoShotCheck,
-clearing each report JSON before execution to guarantee zero stale reads."""
+"""Sequential GRAND full-regression runner for Frontier UE 5.9.
+Runs ALL 17 PIE verification suites (Stages 1-5, Phases 1-3, Opt Rounds 1-5 & 7-11)
+plus standalone -JiahaoShotCheck (18 total suites), clearing each report JSON before execution."""
 import json
 import subprocess
 import sys
@@ -21,6 +21,16 @@ SUITES = [
     ("phase1_arsenal", "test_phase1_arsenal.py", "phase1_arsenal_report.json"),
     ("phase2_props", "test_phase2_props.py", "phase2_props_report.json"),
     ("phase3_enemies", "test_phase3_enemies.py", "phase3_enemies_report.json"),
+    ("opt_r1_vfx", "test_opt_round1_vfx.py", "opt_round1_vfx_report.json"),
+    ("opt_r2_combat", "test_opt_round2_combat.py", "opt_round2_combat_report.json"),
+    ("opt_r3_move", "test_opt_round3_movement.py", "opt_round3_movement_report.json"),
+    ("opt_r4_feel", "test_opt_round4_feel.py", "opt_round4_feel_report.json"),
+    ("opt_r5_atmos", "test_opt_round5_atmosphere.py", "opt_round5_atmosphere_report.json"),
+    ("opt_r7_hud", "test_opt_round7_hud.py", "opt_round7_hud_report.json"),
+    ("opt_r8_polish", "test_opt_round8_polish.py", "opt_round8_polish_report.json"),
+    ("opt_r9_barrels", "test_opt_round9_barrels.py", "opt_round9_barrels_report.json"),
+    ("opt_r10_juice", "test_opt_round10_ai_juice.py", "opt_round10_ai_juice_report.json"),
+    ("opt_r11_pickup", "test_opt_round11_pickups.py", "opt_round11_pickups_report.json"),
 ]
 
 
@@ -69,7 +79,6 @@ def main():
         print(f"[{'PASS' if passed else 'FAIL'}] {name:16s} ({elapsed:5.1f}s) -> {entry['summary']}"
               + (f" failed={entry['failed_checks']}" if entry['failed_checks'] else ""), flush=True)
 
-    # Standalone Key-4 Jiahao JumpShot check
     t0 = time.monotonic()
     shot_cmd = [
         str(UE_GUI),
@@ -85,7 +94,7 @@ def main():
         "-NoLiveCoding",
         "-NoP4",
         "-JiahaoShotCheck",
-        "-log=ShotCheckRegression.log",
+        "-log=ShotCheckGrandRegression.log",
     ]
     shot_proc = subprocess.run(shot_cmd, cwd=str(ROOT), timeout=180)
     shot_elapsed = round(time.monotonic() - t0, 1)
@@ -103,7 +112,7 @@ def main():
     print(f"[{'PASS' if shot_ok else 'FAIL'}] {'standalone_jiahao':16s} ({shot_elapsed:5.1f}s)", flush=True)
 
     summary_path = SAVED / "full_regression_summary.json"
-    summary_path.write_text(json.dumps({"all_passed": all_ok, "results": results}, indent=2, ensure_ascii=False), encoding="utf-8")
+    summary_path.write_text(json.dumps({"all_passed": all_ok, "passed_count": sum(1 for r in results if r["passed"]), "total_count": len(results), "results": results}, indent=2, ensure_ascii=False), encoding="utf-8")
     sys.exit(0 if all_ok else 1)
 
 

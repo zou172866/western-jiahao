@@ -1379,6 +1379,28 @@ FString AFrontierPlayerController::GetPropToastText() const
 	return PropManager ? PropManager->GetToastText() : FString();
 }
 
+FString AFrontierPlayerController::GetActiveBuffsSummary() const
+{
+	if (!IsFrontierPlayingMode(PlayMode) || IsJumpShotActive() || GetSniperScopeOverlayAlpha() > 0.55f)
+	{
+		return FString();
+	}
+	TArray<FString> Parts;
+	if (PropManager && PropManager->GetSpeedBoostRemaining() > 0.1f)
+	{
+		Parts.Add(FString::Printf(TEXT("疾行 %.0fs"), FMath::CeilToFloat(PropManager->GetSpeedBoostRemaining())));
+	}
+	if (PropManager && PropManager->GetLowGravityRemaining() > 0.1f)
+	{
+		Parts.Add(FString::Printf(TEXT("轻盈 %.0fs"), FMath::CeilToFloat(PropManager->GetLowGravityRemaining())));
+	}
+	if (ChallengeManager && ChallengeManager->GetTemporaryReloadRemaining() > 0.1f)
+	{
+		Parts.Add(FString::Printf(TEXT("快换弹 %.0fs"), FMath::CeilToFloat(ChallengeManager->GetTemporaryReloadRemaining())));
+	}
+	return FString::Join(Parts, TEXT("   ·   "));
+}
+
 void AFrontierPlayerController::HandleShrineTriggered(bool bMountainBossShrine)
 {
 	if (ChallengeManager)

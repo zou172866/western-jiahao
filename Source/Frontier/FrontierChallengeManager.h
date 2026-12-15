@@ -155,6 +155,7 @@ public:
 	float GetActiveReloadDuration() const;
 	void RefillCurrentMagazine();
 	void SetTemporaryReloadScale(float InScale, float DurationSec);
+	float GetTemporaryReloadRemaining() const { return TemporaryReloadRemaining; }
 
 	EFrontierChallengeTrack GetChallengeTrack() const { return ChallengeTrack; }
 	bool IsEnemyWaveTrack() const { return ChallengeTrack == EFrontierChallengeTrack::EnemyWaves; }

@@ -176,12 +176,12 @@ def tick(dt):
             state["metrics"]["holding_scope_breath"] = holding
             state["checks"]["awm_scope_hold_breath_active"] = holding
             request_shot(pc, "02_OptR11_AWMScopeHoldBreath")
-            pc.set_script_aiming(False)
-            char.set_sprinting(False)
             set_phase("jumpshot_regression")
 
         elif phase == "jumpshot_regression":
             if pf == 0:
+                pc.set_script_aiming(False)
+                char.set_sprinting(False)
                 char.reset_to_street_spawn()
                 pc.play_jump_shot()
                 return

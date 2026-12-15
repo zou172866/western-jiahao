@@ -200,6 +200,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
 	FString GetPropToastText() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
+	FString GetActiveBuffsSummary() const;
+
 	void HandleShrineTriggered(bool bMountainBossShrine);
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Input")
