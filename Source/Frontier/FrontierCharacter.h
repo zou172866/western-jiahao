@@ -167,6 +167,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
 	bool IsMeleeHeavySwinging() const { return bMeleeHeavySwing && MeleeSwingAlpha > 0.05f; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	float GetGatlingHeatAlpha() const { return GatlingHeatAlpha; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	float GetLeverCycleAlpha() const { return LeverCycleAlpha; }
+
 	FVector GetMuzzleWorldLocation() const;
 	void TriggerCameraFovPunch(float Degrees);
 
@@ -346,6 +352,8 @@ private:
 	float SteadyAimAlpha = 0.0f;
 	bool bHoldingScopeBreath = false;
 	float RecoilKick = 0.0f;
+	float LeverCycleAlpha = 0.0f;
+	float GatlingHeatAlpha = 0.0f;
 	float GaitPhase = 0.0f;
 	float GaitWeight = 0.0f;
 	float MuzzleFlashRemaining = 0.0f;

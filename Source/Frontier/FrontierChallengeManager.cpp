@@ -1784,7 +1784,11 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					RunHeadshots += 1;
 					bAnyCrit = true;
 				}
-				const int32 DisplayDmg = FMath::RoundToInt(Ev.Damage * (Ev.bHeadshot ? 2.0f : 1.0f));
+				// Revolver Deadeye signature: 2.35x precision headshot bonus (136 dmg one-taps Troopers & Weavers!)
+				const float EffectiveBaseDmg = (Ev.bHeadshot && ActiveWeaponId == EFrontierWeaponId::Revolver)
+					? (Ev.Damage * 1.175f)
+					: Ev.Damage;
+				const int32 DisplayDmg = FMath::RoundToInt(EffectiveBaseDmg * (Ev.bHeadshot ? 2.0f : 1.0f));
 				RunTotalDamage += static_cast<float>(DisplayDmg);
 				const FVector PushDir = (Ev.Enemy->GetActorLocation() - Eye).GetSafeNormal2D();
 				const float KnockSpeed = Spec.bIsExplosive ? 820.0f
@@ -1797,7 +1801,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				{
 					bAnyCrit = true;
 				}
-				const bool bKilled = Ev.Enemy->ApplyDamage(Ev.Damage, Ev.bHeadshot);
+				const bool bKilled = Ev.Enemy->ApplyDamage(EffectiveBaseDmg, Ev.bHeadshot);
 				if (bKilled)
 				{
 					bAnyKill = true;

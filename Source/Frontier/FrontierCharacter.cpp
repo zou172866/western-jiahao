@@ -665,6 +665,8 @@ void AFrontierCharacter::SetEquippedWeapon(EFrontierWeaponId InWeaponId)
 	GestureDuration = 0.0f;
 	ScopeZoomAlpha = 0.0f;
 	RecoilKick = 0.0f;
+	LeverCycleAlpha = 0.0f;
+	GatlingHeatAlpha = 0.0f;
 	MeleeSwingAlpha = 0.0f;
 	bMeleeHeavySwing = false;
 	MeleeComboStep = 0;
@@ -887,6 +889,14 @@ void AFrontierCharacter::TriggerWeaponRecoil()
 	{
 		MuzzleFlashRemaining = 0.075f;
 		TriggerCameraFovPunch(Spec.RecoilScale * 1.85f);
+		if (EquippedWeaponId == EFrontierWeaponId::Winchester)
+		{
+			LeverCycleAlpha = 1.0f;
+		}
+		else if (EquippedWeaponId == EFrontierWeaponId::Gatling)
+		{
+			GatlingHeatAlpha = FMath::Clamp(GatlingHeatAlpha + 0.14f, 0.0f, 1.0f);
+		}
 		if (MuzzleFlashLight)
 		{
 			const FLinearColor FlashCol = (EquippedWeaponId == EFrontierWeaponId::RailRifle)
@@ -926,6 +936,8 @@ void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
 {
 	ScopeZoomAlpha = 0.0f;
 	RecoilKick = 0.0f;
+	LeverCycleAlpha = 0.0f;
+	GatlingHeatAlpha = 0.0f;
 	GaitWeight = 0.0f;
 	MeleeSwingAlpha = 0.0f;
 	bMeleeHeavySwing = false;
@@ -997,6 +1009,8 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		GaitWeight *= FMath::Exp(-Dt * 14.0f);
 	}
 	RecoilKick *= FMath::Exp(-Dt * 11.0f);
+	LeverCycleAlpha = FMath::Max(0.0f, LeverCycleAlpha - Dt * 2.75f);
+	GatlingHeatAlpha = FMath::Max(0.0f, GatlingHeatAlpha - Dt * 0.52f);
 	MeleeSwingAlpha = FMath::Max(0.0f, MeleeSwingAlpha - Dt * (bMeleeHeavySwing ? 2.4f : 3.4f));
 	if (MeleeComboResetTimer > 0.0f)
 	{
@@ -1070,8 +1084,11 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		const bool bIsPunchFlip = (EquippedWeaponId == EFrontierWeaponId::Revolver || EquippedWeaponId == EFrontierWeaponId::CoachShotgun);
 		const bool bIsRailGun = (EquippedWeaponId == EFrontierWeaponId::RailRifle);
 		const float KickBack = RecoilKick * (bIsRailGun ? 3.1f : (bIsGatling ? 1.15f : 1.75f));
-		const float GatlingRumble = bIsGatling ? (FMath::Sin(GaitPhase * 28.0f + RecoilKick * 16.0f) * RecoilKick * 2.2f) : 0.0f;
-		const float RecoilPitchDeg = RecoilKick * (bIsPunchFlip ? 10.8f : (bIsRailGun ? 3.2f : 5.3f));
+		const float LeverFlick = (EquippedWeaponId == EFrontierWeaponId::Winchester && LeverCycleAlpha > 0.0f)
+			? FMath::Sin(PI * FMath::Clamp(LeverCycleAlpha, 0.0f, 1.0f))
+			: 0.0f;
+		const float GatlingRumble = bIsGatling ? (FMath::Sin(GaitPhase * (28.0f + 16.0f * GatlingHeatAlpha) + RecoilKick * 16.0f) * (RecoilKick + 0.25f * GatlingHeatAlpha) * 2.2f) : 0.0f;
+		const float RecoilPitchDeg = RecoilKick * (bIsPunchFlip ? 10.8f : (bIsRailGun ? 3.2f : 5.3f)) + 5.5f * LeverFlick;
 
 		// ADS shifts non-scoped guns slightly inward/upward; scoped weapons tuck down as scope vignette opens
 		const float AdsShiftY = Spec.bHasSniperScope ? 0.0f : (-5.8f * ScopeZoomAlpha);
@@ -1100,7 +1117,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		const FRotator LocalRot(
 			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip - 6.5f * LandDipAlpha - 4.5f * SprintTiltAlpha + InspectPitch,
 			-7.9f + 14.0f * SprintTiltAlpha + InspectYaw,
-			-17.8f * Dip + InspectRoll + DrawRollDeg - 10.5f * SlideRollAlpha - 11.0f * SprintTiltAlpha + GatlingRumble);
+			-17.8f * Dip + InspectRoll + DrawRollDeg + 14.0f * LeverFlick - 10.5f * SlideRollAlpha - 11.0f * SprintTiltAlpha + GatlingRumble);
 
 		WeaponPivot->SetRelativeLocation(LocalPos);
 		WeaponPivot->SetRelativeRotation(LocalRot);

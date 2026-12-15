@@ -2250,6 +2250,24 @@ int32 SFrontierOverlayWidget::OnPaint(
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Seg, ESlateDrawEffect::None, FrontierPalette::Ink, true, 4.0f);
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Seg, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
 				}
+
+				// Gatling sustained-fire rotary barrel heat bar right beneath reticle
+				const float GatHeat = (CurWeapon == EFrontierWeaponId::Gatling && PC) ? PC->GetGatlingHeatAlpha() : 0.0f;
+				if (GatHeat > 0.04f && (!Mgr || Mgr->GetReloadRemaining() <= 0.0f))
+				{
+					const float BarW = 42.0f;
+					const float BarH = 4.0f;
+					const FVector2D HeatOrigin(Center.X - BarW * 0.5f, Center.Y + 26.0f);
+					const FLinearColor HeatCol = FLinearColor::LerpUsingHSV(FrontierPalette::Gold, FLinearColor(1.0f, 0.22f, 0.08f, 1.0f), GatHeat);
+					FSlateDrawElement::MakeBox(
+						OutDrawElements, LayerId,
+						AllottedGeometry.ToPaintGeometry(FVector2D(BarW + 2.0f, BarH + 2.0f), FSlateLayoutTransform(HeatOrigin - FVector2D(1.0f, 1.0f))),
+						WhiteBrush, ESlateDrawEffect::None, FrontierPalette::Ink);
+					FSlateDrawElement::MakeBox(
+						OutDrawElements, LayerId + 1,
+						AllottedGeometry.ToPaintGeometry(FVector2D(BarW * GatHeat, BarH), FSlateLayoutTransform(HeatOrigin)),
+						WhiteBrush, ESlateDrawEffect::None, HeatCol);
+				}
 			}
 
 			if (HitRem > 0.0f)

@@ -187,6 +187,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
 	float GetSniperScopeOverlayAlpha() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	float GetGatlingHeatAlpha() const;
+
 	// Phase 2: Plaza interactive props & grapple
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Props")
 	bool TriggerPlazaInteract();

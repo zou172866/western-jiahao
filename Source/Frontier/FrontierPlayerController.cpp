@@ -1374,6 +1374,12 @@ float AFrontierPlayerController::GetSniperScopeOverlayAlpha() const
 	return Char ? Char->GetSniperScopeOverlayAlpha() : 0.0f;
 }
 
+float AFrontierPlayerController::GetGatlingHeatAlpha() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? Char->GetGatlingHeatAlpha() : 0.0f;
+}
+
 bool AFrontierPlayerController::TriggerPlazaInteract()
 {
 	if (!IsFrontierPlayingMode(PlayMode) || IsPaused() || IsJumpShotActive() || !PropManager)
