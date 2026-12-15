@@ -1,5 +1,6 @@
 #include "FrontierCharacter.h"
 #include "Frontier.h"
+#include "FrontierCombatVfx.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -12,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFrontierCharacter::AFrontierCharacter()
@@ -40,6 +42,13 @@ AFrontierCharacter::AFrontierCharacter()
 	MuzzleFlashLight->SetAttenuationRadius(460.0f);
 	MuzzleFlashLight->SetCastShadows(false);
 	MuzzleFlashLight->SetVisibility(false);
+
+	GrappleCableMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("GrappleCableMesh"));
+	GrappleCableMesh->SetupAttachment(GetRootComponent());
+	GrappleCableMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GrappleCableMesh->SetCastShadow(false);
+	GrappleCableMesh->SetCanEverAffectNavigation(false);
+	GrappleCableMesh->SetVisibility(false);
 
 	// First-person AWM + gloved hands viewmodel attached to camera (matching native/view.gd)
 	WeaponPivot = CreateDefaultSubobject<USceneComponent>(TEXT("WeaponPivot"));
@@ -182,30 +191,88 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 			const FVector PullDir = ToTarget / Dist;
 			Move->SetMovementMode(MOVE_Falling);
 			Move->Velocity = PullDir * 1950.0f + FVector(0.0f, 0.0f, 155.0f);
+			UpdateGrappleCableMesh();
 		}
+	}
+
+	if (SlideCooldownRemaining > 0.0f)
+	{
+		SlideCooldownRemaining = FMath::Max(0.0f, SlideCooldownRemaining - DeltaSeconds);
 	}
 
 	if (bGrounded)
 	{
 		CoyoteTimeRemaining = CoyoteDurationSec;
+		AirJumpsRemaining = 1;
 	}
 	else
 	{
 		CoyoteTimeRemaining = FMath::Max(0.0f, CoyoteTimeRemaining - DeltaSeconds);
+		if (bSliding)
+		{
+			bSliding = false;
+			SlideRemainingSec = 0.0f;
+		}
+	}
+
+	if (bSliding && Move)
+	{
+		SlideRemainingSec -= DeltaSeconds;
+		if (SlideRemainingSec <= 0.0f)
+		{
+			bSliding = false;
+			SlideRemainingSec = 0.0f;
+		}
+		else
+		{
+			const float T = FMath::Clamp(SlideRemainingSec / SlideDurationSec, 0.0f, 1.0f);
+			const float CurSlideSpeed = FMath::Lerp(560.0f, SlideSpeedCm, T) * TemporarySpeedMultiplier;
+			Move->Velocity.X = SlideDirection.X * CurSlideSpeed;
+			Move->Velocity.Y = SlideDirection.Y * CurSlideSpeed;
+		}
 	}
 
 	if (JumpBufferRemaining > 0.0f)
 	{
 		if (CoyoteTimeRemaining > 0.0f && Move)
 		{
+			const bool bWasSlideJump = bSliding;
+			if (bSliding)
+			{
+				bSliding = false;
+				SlideRemainingSec = 0.0f;
+			}
 			if (bIsCrouched)
 			{
 				UnCrouch();
+			}
+			if (bWasSlideJump)
+			{
+				Move->Velocity.X = SlideDirection.X * 980.0f;
+				Move->Velocity.Y = SlideDirection.Y * 980.0f;
 			}
 			Move->Velocity.Z = JumpSpeedCm;
 			Move->SetMovementMode(MOVE_Falling);
 			CoyoteTimeRemaining = 0.0f;
 			JumpBufferRemaining = 0.0f;
+		}
+		else if (!bGrounded && !bGrappling && AirJumpsRemaining > 0 && Move)
+		{
+			--AirJumpsRemaining;
+			if (bIsCrouched)
+			{
+				UnCrouch();
+			}
+			Move->Velocity.Z = DoubleJumpSpeedCm;
+			Move->SetMovementMode(MOVE_Falling);
+			JumpBufferRemaining = 0.0f;
+			bJustDoubleJumped = true;
+			TriggerCameraFovPunch(3.5f);
+			if (UWorld* World = GetWorld())
+			{
+				const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 8.0f);
+				AFrontierCombatVfx::SpawnImpactSpark(World, FeetLoc, FLinearColor(0.32f, 0.88f, 1.0f, 1.0f), 28.0f, 0.22f);
+			}
 		}
 		else
 		{
@@ -214,22 +281,35 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	}
 
 	const bool bWantCrouch = bCrouchHeld || bKeyboardCrouchHeld;
-	if (bWantCrouch && !bIsCrouched)
+	if (bWantCrouch && !bWasCrouchRequested)
+	{
+		const bool bFastEnough = (bSprintHeld || bKeyboardSprintHeld) || (GetVelocity().Size2D() >= 520.0f);
+		if (bGrounded && bFastEnough)
+		{
+			TriggerFrontierSlide();
+		}
+	}
+	bWasCrouchRequested = bWantCrouch;
+
+	if ((bWantCrouch || bSliding) && !bIsCrouched)
 	{
 		Crouch();
 	}
-	else if (!bWantCrouch && bIsCrouched)
+	else if (!bWantCrouch && !bSliding && bIsCrouched)
 	{
 		UnCrouch();
 	}
 
 	UpdateMovementSpeed();
 
-	const float TargetOffsetZ = bIsCrouched ? CrouchedEyeOffsetZ : StandingEyeOffsetZ;
-	const float BlendAlpha = 1.0f - FMath::Exp(-18.0f * FMath::Clamp(DeltaSeconds, 0.0f, 0.1f));
+	const float DtClamped = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
+	SlideRollAlpha = FMath::Lerp(SlideRollAlpha, bSliding ? 1.0f : 0.0f, 1.0f - FMath::Exp(-14.0f * DtClamped));
+	const float TargetOffsetZ = bSliding
+		? (CrouchedEyeOffsetZ - 11.0f)
+		: (bIsCrouched ? CrouchedEyeOffsetZ : StandingEyeOffsetZ);
+	const float BlendAlpha = 1.0f - FMath::Exp(-18.0f * DtClamped);
 	CurrentCameraOffsetZ = FMath::Lerp(CurrentCameraOffsetZ, TargetOffsetZ, BlendAlpha);
 
-	const float DtClamped = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
 	HitFlashAlpha = FMath::Max(0.0f, HitFlashAlpha - DtClamped * 2.4f);
 	TimeSinceDamageSec += DtClamped;
 	if (TimeSinceDamageSec >= ShieldRegenDelaySec && CurrentHealth > 0.0f && CurrentShield < MaxArenaShield)
@@ -914,7 +994,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		const FRotator LocalRot(
 			1.6f + 5.3f * RecoilKick - 16.0f * Dip - 18.0f * DrawDip + InspectPitch,
 			-7.9f + InspectYaw,
-			-17.8f * Dip + InspectRoll);
+			-17.8f * Dip + InspectRoll - 10.5f * SlideRollAlpha);
 
 		WeaponPivot->SetRelativeLocation(LocalPos);
 		WeaponPivot->SetRelativeRotation(LocalRot);
@@ -992,9 +1072,135 @@ void AFrontierCharacter::UpdateMovementSpeed()
 	{
 		return;
 	}
-	Move->MaxWalkSpeedCrouched = CrouchSpeedCm * TemporarySpeedMultiplier;
+	Move->MaxWalkSpeedCrouched = (bSliding ? SlideSpeedCm : CrouchSpeedCm) * TemporarySpeedMultiplier;
 	const bool bWantSprint = (bSprintHeld || bKeyboardSprintHeld) && !bIsCrouched;
 	Move->MaxWalkSpeed = (bWantSprint ? SprintSpeedCm : WalkSpeedCm) * TemporarySpeedMultiplier;
+}
+
+bool AFrontierCharacter::TriggerFrontierSlide()
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move || !Move->IsMovingOnGround() || bSliding || bGrappling || SlideCooldownRemaining > 0.0f)
+	{
+		return false;
+	}
+	FVector Dir(Move->Velocity.X, Move->Velocity.Y, 0.0f);
+	if (Dir.SizeSquared() < 14400.0f)
+	{
+		const float Yaw = Controller ? Controller->GetControlRotation().Yaw : GetActorRotation().Yaw;
+		Dir = FRotationMatrix(FRotator(0.0f, Yaw, 0.0f)).GetUnitAxis(EAxis::X);
+	}
+	SlideDirection = Dir.GetSafeNormal();
+	bSliding = true;
+	SlideRemainingSec = SlideDurationSec;
+	SlideCooldownRemaining = SlideDurationSec + SlideCooldownSec;
+	bJustSlid = true;
+	Crouch();
+	Move->Velocity.X = SlideDirection.X * SlideSpeedCm * TemporarySpeedMultiplier;
+	Move->Velocity.Y = SlideDirection.Y * SlideSpeedCm * TemporarySpeedMultiplier;
+	TriggerCameraFovPunch(6.5f);
+	UpdateMovementSpeed();
+	return true;
+}
+
+bool AFrontierCharacter::IsGrappleCableVisible() const
+{
+	return bGrappling && GrappleCableMesh && GrappleCableMesh->IsVisible();
+}
+
+bool AFrontierCharacter::ConsumeJustSlid()
+{
+	if (bJustSlid)
+	{
+		bJustSlid = false;
+		return true;
+	}
+	return false;
+}
+
+bool AFrontierCharacter::ConsumeJustDoubleJumped()
+{
+	if (bJustDoubleJumped)
+	{
+		bJustDoubleJumped = false;
+		return true;
+	}
+	return false;
+}
+
+void AFrontierCharacter::UpdateGrappleCableMesh()
+{
+	if (!GrappleCableMesh || !bGrappling)
+	{
+		return;
+	}
+	const FVector EyeLoc = FirstPersonCamera
+		? FirstPersonCamera->GetComponentLocation()
+		: (GetActorLocation() + FVector(0.0f, 0.0f, StandingEyeOffsetZ));
+	const FRotator EyeRot = Controller ? GetControlRotation() : GetActorRotation();
+	const FRotationMatrix RotMat(EyeRot);
+	const FVector Fwd = RotMat.GetScaledAxis(EAxis::X);
+	const FVector Right = RotMat.GetScaledAxis(EAxis::Y);
+	const FVector Up = RotMat.GetScaledAxis(EAxis::Z);
+
+	const FVector StartWorld = EyeLoc + Fwd * 20.0f - Right * 24.0f - Up * 24.0f;
+	const FTransform ActorToWorld = GetActorTransform();
+	const FVector LocalStart = ActorToWorld.InverseTransformPosition(StartWorld);
+	const FVector LocalEnd = ActorToWorld.InverseTransformPosition(GrappleTargetWorld);
+	const FVector Span = LocalEnd - LocalStart;
+	const float Len = Span.Size();
+	if (Len < 12.0f)
+	{
+		GrappleCableMesh->SetVisibility(false);
+		return;
+	}
+
+	const FVector Axis = Span / Len;
+	FVector SideA = FVector::CrossProduct(FVector::UpVector, Axis);
+	if (SideA.SizeSquared() < 0.01f)
+	{
+		SideA = FVector::CrossProduct(FVector::ForwardVector, Axis);
+	}
+	SideA.Normalize();
+	const FVector SideB = FVector::CrossProduct(Axis, SideA).GetSafeNormal();
+	const float RNear = 0.55f;
+	const float RFar = 1.55f;
+	const FVector Offsets[4] = { SideA, SideB, -SideA, -SideB };
+
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+
+	const FLinearColor NearCol(0.24f, 0.88f, 1.0f, 1.0f);
+	const FLinearColor FarCol(1.0f, 0.72f, 0.22f, 1.0f);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Verts.Add(LocalStart + Offsets[i] * RNear);
+		Normals.Add(Offsets[i]);
+		Colors.Add(NearCol);
+	}
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Verts.Add(LocalEnd + Offsets[i] * RFar);
+		Normals.Add(Offsets[i]);
+		Colors.Add(FarCol);
+	}
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const int32 Next = (i + 1) % 4;
+		Tris.Add(i); Tris.Add(Next); Tris.Add(4 + Next);
+		Tris.Add(i); Tris.Add(4 + Next); Tris.Add(4 + i);
+	}
+
+	GrappleCableMesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, Tangents, false);
+	if (UMaterialInterface* Mat = AFrontierCombatVfx::ResolveVfxMaterial())
+	{
+		GrappleCableMesh->SetMaterial(0, Mat);
+	}
+	GrappleCableMesh->SetVisibility(true);
 }
 
 bool AFrontierCharacter::TraceFloorBelow(const FVector& Origin, float TraceDownCm, float& OutFloorZ) const
@@ -1035,6 +1241,19 @@ void AFrontierCharacter::SnapToGroundAndReset(const FVector& ReferenceLocation, 
 	bKeyboardCrouchHeld = false;
 	bGrappling = false;
 	GrappleRemainingSec = 0.0f;
+	bSliding = false;
+	SlideRemainingSec = 0.0f;
+	SlideCooldownRemaining = 0.0f;
+	SlideRollAlpha = 0.0f;
+	bWasCrouchRequested = false;
+	AirJumpsRemaining = 1;
+	bJustSlid = false;
+	bJustDoubleJumped = false;
+	if (GrappleCableMesh)
+	{
+		GrappleCableMesh->SetVisibility(false);
+		GrappleCableMesh->ClearAllMeshSections();
+	}
 	TemporarySpeedMultiplier = 1.0f;
 	if (bIsCrouched)
 	{
@@ -1104,18 +1323,23 @@ void AFrontierCharacter::SetTemporarySpeedMultiplier(float Multiplier)
 void AFrontierCharacter::ApplyJumpPadLaunch(const FVector& LaunchVelocity)
 {
 	StopGrapplePull();
+	bSliding = false;
+	SlideRemainingSec = 0.0f;
 	if (bIsCrouched)
 	{
 		UnCrouch();
 	}
 	CoyoteTimeRemaining = 0.0f;
 	JumpBufferRemaining = 0.0f;
+	AirJumpsRemaining = 1;
 	TriggerCameraFovPunch(6.0f);
 	LaunchCharacter(LaunchVelocity, true, true);
 }
 
 void AFrontierCharacter::StartGrapplePull(const FVector& TargetWorldLocation)
 {
+	bSliding = false;
+	SlideRemainingSec = 0.0f;
 	if (bIsCrouched)
 	{
 		UnCrouch();
@@ -1125,16 +1349,24 @@ void AFrontierCharacter::StartGrapplePull(const FVector& TargetWorldLocation)
 	GrappleRemainingSec = 1.15f;
 	CoyoteTimeRemaining = 0.0f;
 	JumpBufferRemaining = 0.0f;
+	AirJumpsRemaining = 1;
+	TriggerCameraFovPunch(5.2f);
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		Move->SetMovementMode(MOVE_Falling);
 	}
+	UpdateGrappleCableMesh();
 }
 
 void AFrontierCharacter::StopGrapplePull()
 {
 	bGrappling = false;
 	GrappleRemainingSec = 0.0f;
+	if (GrappleCableMesh)
+	{
+		GrappleCableMesh->SetVisibility(false);
+		GrappleCableMesh->ClearAllMeshSections();
+	}
 }
 
 bool AFrontierCharacter::IsGroundedOnFloor() const

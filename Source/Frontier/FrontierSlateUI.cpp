@@ -2464,9 +2464,9 @@ FText SFrontierOverlayWidget::GetControlTipText() const
 	}
 	if (GetPlayMode() == EFrontierPlayMode::Challenge)
 	{
-		return FText::FromString(TEXT("左键 射击/挥砍   右键 开镜   R 换弹   1-3/5-0/滚轮 切枪刀   B 刀皮   T 倒赞   E 交互   Q 抓钩   4 投篮"));
+		return FText::FromString(TEXT("左键 射击/挥砍  右键 开镜  R 换弹  Shift+C 滑铲  二段跳  1-3/5-0 切枪刀  B 刀皮  E 交互  Q 抓钩  4 投篮"));
 	}
-	return FText::FromString(TEXT("WASD 移动   1-3/5-0/滚轮 切枪刀   B 刀皮   T 倒赞   F 检视   E 交互   Q 抓钩   4 投篮   Esc 暂停"));
+	return FText::FromString(TEXT("WASD 移动  Shift+C 滑铲  二段跳  1-3/5-0 切枪刀  B 刀皮  T 倒赞  F 检视  E 交互  Q 抓钩  4 投篮"));
 }
 
 FText SFrontierOverlayWidget::GetFpsText() const

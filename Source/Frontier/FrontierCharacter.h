@@ -8,6 +8,7 @@
 class UCameraComponent;
 class UPointLightComponent;
 class UPoseableMeshComponent;
+class UProceduralMeshComponent;
 class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -35,7 +36,11 @@ public:
 	static constexpr float WalkSpeedCm = 660.0f;
 	static constexpr float SprintSpeedCm = 891.0f;
 	static constexpr float CrouchSpeedCm = 370.0f;
+	static constexpr float SlideSpeedCm = 1220.0f;
+	static constexpr float SlideDurationSec = 0.68f;
+	static constexpr float SlideCooldownSec = 0.55f;
 	static constexpr float JumpSpeedCm = 940.0f;
+	static constexpr float DoubleJumpSpeedCm = 860.0f;
 	static constexpr float GravityScaleValue = 2.5f; // 2450 cm/s^2
 	static constexpr float StepHeightCm = 48.0f;
 	static constexpr float DefaultFovDeg = 76.0f;
@@ -90,6 +95,22 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
 	bool IsGrappling() const { return bGrappling; }
+
+	// Round 3: Frontier Slide, Air Double-Jump & Live 3D Grapple Tether Cable
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	bool TriggerFrontierSlide();
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	bool IsSliding() const { return bSliding; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	int32 GetAirJumpsRemaining() const { return AirJumpsRemaining; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	bool IsGrappleCableVisible() const;
+
+	bool ConsumeJustSlid();
+	bool ConsumeJustDoubleJumped();
 
 	// Stage 2 + Phase 1 multi-weapon, V1 knife & hand gesture viewmodel control
 	void UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, bool bAiming, float ReloadRemainingSec, float ReloadTotalSec = 1.35f);
@@ -188,6 +209,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Movement")
+	TObjectPtr<UProceduralMeshComponent> GrappleCableMesh;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
 	TObjectPtr<UPointLightComponent> MuzzleFlashLight;
 
@@ -220,6 +244,7 @@ private:
 	void ApplyLoadoutVisuals();
 	void ApplyHandMeshes(EFrontierLeftHandPose LeftPose, EFrontierRightHandPose RightPose);
 	void UpdateMovementSpeed();
+	void UpdateGrappleCableMesh();
 	bool TraceFloorBelow(const FVector& Origin, float TraceDownCm, float& OutFloorZ) const;
 
 	UPROPERTY(Transient)
@@ -268,6 +293,15 @@ private:
 	bool bGrappling = false;
 	FVector GrappleTargetWorld = FVector::ZeroVector;
 	float GrappleRemainingSec = 0.0f;
+	bool bSliding = false;
+	FVector SlideDirection = FVector::ForwardVector;
+	float SlideRemainingSec = 0.0f;
+	float SlideCooldownRemaining = 0.0f;
+	float SlideRollAlpha = 0.0f;
+	bool bWasCrouchRequested = false;
+	int32 AirJumpsRemaining = 1;
+	bool bJustSlid = false;
+	bool bJustDoubleJumped = false;
 
 	// Viewmodel sway, ADS zoom, and recoil matching native/view.gd
 	float ScopeZoomAlpha = 0.0f;

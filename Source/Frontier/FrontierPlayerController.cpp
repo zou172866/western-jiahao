@@ -347,6 +347,14 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 
 	if (Char)
 	{
+		if (Char->ConsumeJustSlid() && AudioSynth)
+		{
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::Slide, bMuted);
+		}
+		if (Char->ConsumeJustDoubleJumped() && AudioSynth)
+		{
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::Launch, bMuted);
+		}
 		const float ReloadRem = ChallengeManager ? ChallengeManager->GetReloadRemaining() : 0.0f;
 		const float ReloadTotal = ChallengeManager ? ChallengeManager->GetActiveReloadDuration() : 1.35f;
 		Char->UpdateViewmodel(DeltaTime, true, bAimingNow, ReloadRem, ReloadTotal);
