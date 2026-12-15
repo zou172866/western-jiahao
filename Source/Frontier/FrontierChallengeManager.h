@@ -55,8 +55,8 @@ public:
 		AFrontierCharacter* PlayerChar = nullptr,
 		bool bPlayerVulnerable = true);
 
-	/** Returns true if a shot was fired. Sets OutJustCompleted if 9th bird was hit. */
-	bool TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted);
+	/** Returns true if a shot was fired. Sets OutJustCompleted if 9th bird or final enemy was hit. */
+	bool TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted, bool bHeavyMelee = false);
 
 	bool TryReload(bool bMuted);
 
@@ -96,6 +96,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetTelegraphGlintsSpawnedCount() const { return TelegraphGlintsSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetHeavyMeleeStrikesCount() const { return HeavyMeleeStrikesCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetReloadCompletionsCount() const { return ReloadCompletionsCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveKillFeedCount() const { return KillFeed.Num(); }
@@ -257,6 +263,8 @@ private:
 	int32 DeathBurstsSpawnedCount = 0;
 	int32 BossSlamsTriggeredCount = 0;
 	int32 TelegraphGlintsSpawnedCount = 0;
+	int32 HeavyMeleeStrikesCount = 0;
+	int32 ReloadCompletionsCount = 0;
 	int32 ShrineTrialsCompletedCount = 0;
 	bool bActiveShrineTrial = false;
 	bool bActiveShrineWasBoss = false;

@@ -127,6 +127,9 @@ public:
 	bool FireWeaponShot();
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
+	bool FireMeleeHeavyStrike();
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
 	bool TriggerReloadInput();
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")

@@ -1204,6 +1204,31 @@ bool AFrontierPlayerController::FireWeaponShot()
 	return bFired;
 }
 
+bool AFrontierPlayerController::FireMeleeHeavyStrike()
+{
+	if (!IsFrontierPlayingMode(PlayMode) || IsPaused() || !ChallengeManager || !IsActiveWeaponMelee())
+	{
+		return false;
+	}
+	AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	if (!Char)
+	{
+		return false;
+	}
+
+	bool bJustCompleted = false;
+	const bool bFired = ChallengeManager->TryShoot(Char, bMuted, bJustCompleted, /*bHeavyMelee=*/true);
+	if (bFired)
+	{
+		Char->TriggerMeleeHeavySwing();
+		if (bJustCompleted && PlayMode == EFrontierPlayMode::Challenge)
+		{
+			FinishChallenge();
+		}
+	}
+	return bFired;
+}
+
 bool AFrontierPlayerController::TriggerReloadInput()
 {
 	if (!IsFrontierPlayingMode(PlayMode) || IsPaused() || !ChallengeManager)
@@ -2023,11 +2048,7 @@ void AFrontierPlayerController::HandleAimPressed()
 	{
 		if (IsActiveWeaponMelee())
 		{
-			if (AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn()))
-			{
-				Char->TriggerMeleeHeavySwing();
-			}
-			FireWeaponShot();
+			FireMeleeHeavyStrike();
 			return;
 		}
 		bMouseAimHeld = true;

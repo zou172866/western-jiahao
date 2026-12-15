@@ -872,9 +872,10 @@ bool UFrontierChallengeManager::TickRun(
 			const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
 			Magazine = Spec.MagazineSize;
 			WeaponMagazines.Add(ActiveWeaponId, Magazine);
+			++ReloadCompletionsCount;
 			if (AudioSynth)
 			{
-				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Load, bMuted);
+				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Switch, bMuted);
 			}
 		}
 	}
@@ -1226,7 +1227,7 @@ bool UFrontierChallengeManager::HasClearPath(const FVector& Eye, const FVector& 
 	return !World->LineTraceSingleByChannel(Hit, Eye, Target, ECC_WorldStatic, Params);
 }
 
-bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted)
+bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted, bool bHeavyMelee)
 {
 	OutJustCompleted = false;
 	if (!Shooter || CooldownRemaining > 0.0f || ReloadRemaining > 0.0f || WaveDelayRemaining > 0.0f)
@@ -1235,6 +1236,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	}
 
 	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	const bool bIsHeavyKnife = Spec.bIsMelee && bHeavyMelee;
 	if (!Spec.bIsMelee)
 	{
 		if (Magazine <= 0)
@@ -1251,8 +1253,12 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	}
 
 	Attempts += 1;
-	CooldownRemaining = Spec.ShotCooldownSec;
-	FlashRemaining = Spec.bIsExplosive ? 0.18f : (Spec.bIsMelee ? 0.08f : 0.11f);
+	CooldownRemaining = bIsHeavyKnife ? (Spec.ShotCooldownSec * 1.52f) : Spec.ShotCooldownSec;
+	FlashRemaining = Spec.bIsExplosive ? 0.18f : (bIsHeavyKnife ? 0.14f : (Spec.bIsMelee ? 0.08f : 0.11f));
+	if (bIsHeavyKnife)
+	{
+		++HeavyMeleeStrikesCount;
+	}
 
 	if (AudioSynth)
 	{
@@ -1316,15 +1322,26 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 
 	if (Spec.bIsMelee)
 	{
-		// Brief glowing slash glint in front of camera
+		const float MeleeRangeCm = bIsHeavyKnife ? (Spec.MaxRangeCm + 95.0f) : Spec.MaxRangeCm;
+		const float MeleeDamage = bIsHeavyKnife ? (Spec.Damage * 1.75f) : Spec.Damage;
+		// Glowing slash glint in front of camera (dual golden-crimson X-slash on RMB heavy cleave!)
 		if (World)
 		{
 			const FVector RightVec = FVector::CrossProduct(FVector::UpVector, AimDir).GetSafeNormal();
 			const FVector SlashA = Eye + AimDir * 115.0f + RightVec * 58.0f + FVector(0.0f, 0.0f, 18.0f);
 			const FVector SlashB = Eye + AimDir * 125.0f - RightVec * 62.0f - FVector(0.0f, 0.0f, 26.0f);
-			if (AFrontierCombatVfx::SpawnTracer(World, SlashA, SlashB, FLinearColor(1.0f, 0.28f, 0.12f, 1.0f), 0.95f, 0.13f))
+			if (AFrontierCombatVfx::SpawnTracer(World, SlashA, SlashB, bIsHeavyKnife ? FLinearColor(1.0f, 0.78f, 0.20f, 1.0f) : FLinearColor(1.0f, 0.28f, 0.12f, 1.0f), bIsHeavyKnife ? 1.45f : 0.95f, bIsHeavyKnife ? 0.19f : 0.13f))
 			{
 				++VfxSpawnCount;
+			}
+			if (bIsHeavyKnife)
+			{
+				const FVector SlashC = Eye + AimDir * 115.0f - RightVec * 58.0f + FVector(0.0f, 0.0f, 18.0f);
+				const FVector SlashD = Eye + AimDir * 125.0f + RightVec * 62.0f - FVector(0.0f, 0.0f, 26.0f);
+				if (AFrontierCombatVfx::SpawnTracer(World, SlashC, SlashD, FLinearColor(1.0f, 0.24f, 0.10f, 1.0f), 1.35f, 0.19f))
+				{
+					++VfxSpawnCount;
+				}
 			}
 		}
 		for (AFrontierDroneActor* Drone : Drones)
@@ -1335,7 +1352,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			}
 			const FVector Diff = Drone->GetTargetCenterWorld() - Eye;
 			const float Dist = Diff.Size();
-			if (Dist <= Spec.MaxRangeCm && (Dist <= 180.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.55f))
+			if (Dist <= MeleeRangeCm && (Dist <= 210.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.50f))
 			{
 				HitDrones.AddUnique(Drone);
 			}
@@ -1349,9 +1366,9 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			const FVector BodyPos = Enemy->GetBodyTargetWorld();
 			const FVector Diff = BodyPos - Eye;
 			const float Dist = Diff.Size();
-			if (Dist <= Spec.MaxRangeCm + Enemy->GetBodyHitRadiusCm() && (Dist <= 220.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.45f))
+			if (Dist <= MeleeRangeCm + Enemy->GetBodyHitRadiusCm() && (Dist <= 240.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.42f))
 			{
-				RecordEnemyHit(Enemy, Spec.Damage, false, BodyPos);
+				RecordEnemyHit(Enemy, MeleeDamage, false, BodyPos);
 			}
 		}
 		for (AFrontierExplosiveBarrel* Barrel : Barrels)
@@ -1360,7 +1377,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			{
 				const FVector ToBarrel = Barrel->GetHitCenterWorld() - Eye;
 				const float Dist = ToBarrel.Size();
-				if (Dist <= Spec.MaxRangeCm + Barrel->GetHitRadiusCm() && (Dist <= 220.0f || FVector::DotProduct(ToBarrel / FMath::Max(1.0f, Dist), AimDir) >= 0.45f))
+				if (Dist <= MeleeRangeCm + Barrel->GetHitRadiusCm() && (Dist <= 240.0f || FVector::DotProduct(ToBarrel / FMath::Max(1.0f, Dist), AimDir) >= 0.42f))
 				{
 					HitBarrels.AddUnique(Barrel);
 				}
@@ -1771,17 +1788,23 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				RunTotalDamage += static_cast<float>(DisplayDmg);
 				const FVector PushDir = (Ev.Enemy->GetActorLocation() - Eye).GetSafeNormal2D();
 				const float KnockSpeed = Spec.bIsExplosive ? 820.0f
-					: (ActiveWeaponId == EFrontierWeaponId::CoachShotgun ? 580.0f
-						: (ActiveWeaponId == EFrontierWeaponId::RailRifle ? 480.0f
-							: (Spec.bIsMelee ? 460.0f : 240.0f)));
+					: (bIsHeavyKnife ? 760.0f
+						: (ActiveWeaponId == EFrontierWeaponId::CoachShotgun ? 580.0f
+							: (ActiveWeaponId == EFrontierWeaponId::RailRifle ? 480.0f
+								: (Spec.bIsMelee ? 460.0f : 240.0f))));
 				Ev.Enemy->ApplyKnockbackImpulse(PushDir * KnockSpeed);
+				if (bIsHeavyKnife)
+				{
+					bAnyCrit = true;
+				}
 				const bool bKilled = Ev.Enemy->ApplyDamage(Ev.Damage, Ev.bHeadshot);
 				if (bKilled)
 				{
 					bAnyKill = true;
 					++EnemiesKilledNow;
 					MaybeSpawnEnemyDrop(Ev.Enemy, Shooter);
-					PushKillFeed(GetActiveWeaponShortTag(), Ev.Enemy->GetEnemyDisplayName(), Ev.bHeadshot, Spec.bIsExplosive, Ev.Enemy->IsBossEnemy());
+					const FString FeedWepTag = bIsHeavyKnife ? TEXT("军刀·重斩") : GetActiveWeaponShortTag();
+					PushKillFeed(FeedWepTag, Ev.Enemy->GetEnemyDisplayName(), Ev.bHeadshot, Spec.bIsExplosive, Ev.Enemy->IsBossEnemy());
 					if (World)
 					{
 						const FLinearColor RingCol = Ev.Enemy->IsBossEnemy()

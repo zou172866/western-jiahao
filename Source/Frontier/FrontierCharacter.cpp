@@ -911,6 +911,15 @@ void AFrontierCharacter::TriggerMeleeHeavySwing()
 	}
 	MeleeSwingAlpha = 1.0f;
 	bMeleeHeavySwing = true;
+	RecoilKick = 0.82f;
+	TriggerCameraFovPunch(3.2f);
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		const float Yaw = Controller ? Controller->GetControlRotation().Yaw : GetActorRotation().Yaw;
+		const FVector Fwd = FRotationMatrix(FRotator(0.0f, Yaw, 0.0f)).GetUnitAxis(EAxis::X);
+		Move->Velocity.X = Fwd.X * FMath::Max(Move->Velocity.Size2D(), 540.0f);
+		Move->Velocity.Y = Fwd.Y * FMath::Max(Move->Velocity.Size2D(), 540.0f);
+	}
 }
 
 void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)

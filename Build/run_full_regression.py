@@ -39,6 +39,7 @@ SUITES = [
     ("opt_r19_prop_vfx", "test_opt_round19_prop_vfx_kinesthetics.py", "opt_round19_prop_vfx_report.json"),
     ("opt_r20_telegraph", "test_opt_round20_telegraph_readability.py", "opt_round20_telegraph_report.json"),
     ("opt_r21_sprint", "test_opt_round21_sprint_pace.py", "opt_round21_sprint_pace_report.json"),
+    ("opt_r22_melee", "test_opt_round22_heavy_melee.py", "opt_round22_heavy_melee_report.json"),
 ]
 
 

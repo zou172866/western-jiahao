@@ -164,6 +164,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
 	int32 GetMeleeComboStep() const { return MeleeComboStep; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	bool IsMeleeHeavySwinging() const { return bMeleeHeavySwing && MeleeSwingAlpha > 0.05f; }
+
 	FVector GetMuzzleWorldLocation() const;
 	void TriggerCameraFovPunch(float Degrees);
 
