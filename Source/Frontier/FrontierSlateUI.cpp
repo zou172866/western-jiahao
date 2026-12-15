@@ -786,6 +786,25 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 				]
 			]
 
+			// Center-upper combat alert banner (Boss Phase 2 Enrage / Shield Surge)
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Top)
+			.Padding(FMargin(0.0f, 92.0f, 0.0f, 0.0f))
+			[
+				SNew(SBorder)
+				.Visibility(this, &SFrontierOverlayWidget::GetCombatBannerVisibility)
+				.BorderImage(WhiteBrush)
+				.BorderBackgroundColor(FLinearColor(0.56f, 0.09f, 0.06f, 0.90f))
+				.Padding(FMargin(22.0f, 6.0f))
+				[
+					SNew(STextBlock)
+					.Text(this, &SFrontierOverlayWidget::GetCombatBannerText)
+					.Font(MakeFont(15.0f, true))
+					.ColorAndOpacity(FrontierPalette::Gold)
+				]
+			]
+
 			// Top-center Boss HP bar (active during Wave 4 Boss or Mountain Shrine Boss trial)
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)
@@ -823,15 +842,27 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 								SNew(SBox)
 								.HeightOverride(9.0f)
 								[
-									SNew(SProgressBar)
-									.BackgroundImage(WhiteBrush)
-									.FillImage(WhiteBrush)
-									.BorderPadding(FVector2D::ZeroVector)
-									.FillColorAndOpacity(FLinearColor(0.86f, 0.19f, 0.14f, 1.0f))
-									.Percent_Lambda([Owner = OwnerController]() -> TOptional<float>
-									{
-										return Owner.IsValid() ? Owner->GetActiveBossHealthFraction() : 0.0f;
-									})
+									SNew(SBorder)
+									.BorderImage(WhiteBrush)
+									.BorderBackgroundColor(FLinearColor(0.08f, 0.06f, 0.05f, 0.95f))
+									.Padding(FMargin(0.0f))
+									[
+										SNew(SProgressBar)
+										.BackgroundImage(FCoreStyle::Get().GetBrush("NoBrush"))
+										.FillImage(WhiteBrush)
+										.BorderPadding(FVector2D::ZeroVector)
+										.FillColorAndOpacity_Lambda([Owner = OwnerController]()
+										{
+											const bool bEnraged = Owner.IsValid() && Owner->IsActiveBossEnraged();
+											return bEnraged
+												? FSlateColor(FLinearColor(1.0f, 0.36f, 0.08f, 1.0f))
+												: FSlateColor(FLinearColor(0.86f, 0.19f, 0.14f, 1.0f));
+										})
+										.Percent_Lambda([Owner = OwnerController]() -> TOptional<float>
+										{
+											return Owner.IsValid() ? Owner->GetActiveBossHealthFraction() : 0.0f;
+										})
+									]
 								]
 							]
 						]
@@ -855,6 +886,88 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 					.Text(this, &SFrontierOverlayWidget::GetPropPromptText)
 					.Font(MakeFont(16.0f, true))
 					.ColorAndOpacity(FrontierPalette::Ivory)
+				]
+			]
+
+			// Bottom-left Arena Vitals card (Shield + Health; non-progression per-run)
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Bottom)
+			.Padding(FMargin(28.0f, 0.0f, 0.0f, 74.0f))
+			[
+				SNew(SBox)
+				.Visibility(this, &SFrontierOverlayWidget::GetVitalsBarVisibility)
+				.WidthOverride(304.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(WhiteBrush)
+					.BorderBackgroundColor(FrontierPalette::PlaqueBorder)
+					.Padding(FMargin(1.0f))
+					[
+						SNew(SBorder)
+						.BorderImage(WhiteBrush)
+						.BorderBackgroundColor(FrontierPalette::Ink)
+						.Padding(FMargin(14.0f, 8.0f))
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(FMargin(0.0f, 0.0f, 0.0f, 5.0f))
+							[
+								SNew(STextBlock)
+								.Text(this, &SFrontierOverlayWidget::GetVitalsText)
+								.Font(MakeFont(13.0f, true))
+								.ColorAndOpacity(FrontierPalette::Ivory)
+							]
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f))
+							[
+								SNew(SBox)
+								.HeightOverride(6.0f)
+								[
+									SNew(SBorder)
+									.BorderImage(WhiteBrush)
+									.BorderBackgroundColor(FLinearColor(0.06f, 0.10f, 0.14f, 0.95f))
+									.Padding(FMargin(0.0f))
+									[
+										SNew(SProgressBar)
+										.BackgroundImage(FCoreStyle::Get().GetBrush("NoBrush"))
+										.FillImage(WhiteBrush)
+										.BorderPadding(FVector2D::ZeroVector)
+										.FillColorAndOpacity(FLinearColor(0.22f, 0.72f, 0.98f, 1.0f))
+										.Percent_Lambda([Owner = OwnerController]() -> TOptional<float>
+										{
+											return Owner.IsValid() ? Owner->GetPlayerShieldFraction() : 1.0f;
+										})
+									]
+								]
+							]
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							[
+								SNew(SBox)
+								.HeightOverride(8.0f)
+								[
+									SNew(SBorder)
+									.BorderImage(WhiteBrush)
+									.BorderBackgroundColor(FLinearColor(0.12f, 0.05f, 0.05f, 0.95f))
+									.Padding(FMargin(0.0f))
+									[
+										SNew(SProgressBar)
+										.BackgroundImage(FCoreStyle::Get().GetBrush("NoBrush"))
+										.FillImage(WhiteBrush)
+										.BorderPadding(FVector2D::ZeroVector)
+										.FillColorAndOpacity(FLinearColor(0.86f, 0.23f, 0.16f, 1.0f))
+										.Percent_Lambda([Owner = OwnerController]() -> TOptional<float>
+										{
+											return Owner.IsValid() ? Owner->GetPlayerHealthFraction() : 1.0f;
+										})
+									]
+								]
+							]
+						]
+					]
 				]
 			]
 
@@ -1809,6 +1922,33 @@ int32 SFrontierOverlayWidget::OnPaint(
 			LayerId += 3;
 		}
 
+		// 1b. Soft 3-step Crimson Edge Damage Vignette (flashes when player takes enemy damage)
+		const float HitFlash = PC ? PC->GetPlayerHitFlashAlpha() : 0.0f;
+		if (HitFlash > 0.02f)
+		{
+			const float BaseA = FMath::Clamp(HitFlash * 0.36f, 0.0f, 0.38f);
+			const float Bands[3] = { 62.0f, 34.0f, 14.0f };
+			const float Weights[3] = { 0.22f, 0.42f, 0.75f };
+			for (int32 b = 0; b < 3; ++b)
+			{
+				const float T = Bands[b];
+				const FLinearColor Col(0.76f, 0.05f, 0.03f, BaseA * Weights[b]);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + b,
+					AllottedGeometry.ToPaintGeometry(FVector2D(Size.X, T), FSlateLayoutTransform(FVector2D(0.0f, 0.0f))),
+					WhiteBrush, ESlateDrawEffect::None, Col);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + b,
+					AllottedGeometry.ToPaintGeometry(FVector2D(Size.X, T), FSlateLayoutTransform(FVector2D(0.0f, Size.Y - T))),
+					WhiteBrush, ESlateDrawEffect::None, Col);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + b,
+					AllottedGeometry.ToPaintGeometry(FVector2D(T, FMath::Max(0.0f, Size.Y - 2.0f * T)), FSlateLayoutTransform(FVector2D(0.0f, T))),
+					WhiteBrush, ESlateDrawEffect::None, Col);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + b,
+					AllottedGeometry.ToPaintGeometry(FVector2D(T, FMath::Max(0.0f, Size.Y - 2.0f * T)), FSlateLayoutTransform(FVector2D(Size.X - T, T))),
+					WhiteBrush, ESlateDrawEffect::None, Col);
+			}
+			LayerId += 3;
+		}
+
 		// Center dot
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
@@ -2093,12 +2233,24 @@ EVisibility SFrontierOverlayWidget::GetPropToastVisibility() const
 		: EVisibility::Collapsed;
 }
 
+EVisibility SFrontierOverlayWidget::GetCombatBannerVisibility() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return (PC && PC->IsCombatBannerVisible()) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
 EVisibility SFrontierOverlayWidget::GetBossBarVisibility() const
 {
 	const AFrontierPlayerController* PC = OwnerController.Get();
 	return (PC && !PC->IsJumpShotActive() && PC->HasActiveBoss())
 		? EVisibility::HitTestInvisible
 		: EVisibility::Collapsed;
+}
+
+EVisibility SFrontierOverlayWidget::GetVitalsBarVisibility() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return (PC && PC->ShouldShowVitalsHud()) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
 
 EVisibility SFrontierOverlayWidget::GetFpsVisibility() const
@@ -2115,7 +2267,15 @@ FText SFrontierOverlayWidget::GetTitleText() const
 	case EFrontierPlayMode::Paused:
 		return FText::FromString(TEXT("已暂停"));
 	case EFrontierPlayMode::Finished:
-		return FText::FromString((PC && PC->DidWinLastChallenge()) ? TEXT("挑战完成") : TEXT("时间到"));
+		if (PC && PC->DidWinLastChallenge())
+		{
+			return FText::FromString(TEXT("挑战完成"));
+		}
+		if (PC && PC->WasDefeatedByHealth())
+		{
+			return FText::FromString(TEXT("挑战受挫"));
+		}
+		return FText::FromString(TEXT("时间到"));
 	default:
 		return FText::FromString(TEXT("荒野秘藏"));
 	}
@@ -2152,6 +2312,10 @@ FText SFrontierOverlayWidget::GetHintText() const
 	case EFrontierPlayMode::Paused:
 		return FText::FromString(TEXT("按 Esc 继续，按 F11 切换全屏。"));
 	case EFrontierPlayMode::Finished:
+		if (PC && PC->WasDefeatedByHealth())
+		{
+			return FText::FromString(TEXT("生命值耗尽   ·   可借建筑掩体躲避弹幕或开启宝箱回血"));
+		}
 		if (PC && PC->DidSetNewBestRecord())
 		{
 			return FText::FromString(FString::Printf(TEXT("本轮用时 %.2f 秒   ·   刷新最佳纪录！"), Mgr ? Mgr->GetElapsedSec() : 0.0f));
@@ -2270,6 +2434,20 @@ FText SFrontierOverlayWidget::GetPropToastText() const
 {
 	const AFrontierPlayerController* PC = OwnerController.Get();
 	return PC ? FText::FromString(PC->GetPropToastText()) : FText::GetEmpty();
+}
+
+FText SFrontierOverlayWidget::GetCombatBannerText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return PC ? FText::FromString(PC->GetCombatBannerText()) : FText::GetEmpty();
+}
+
+FText SFrontierOverlayWidget::GetVitalsText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	const int32 Shield = PC ? PC->GetPlayerShieldInt() : 50;
+	const int32 Health = PC ? PC->GetPlayerHealthInt() : 100;
+	return FText::FromString(FString::Printf(TEXT("护盾 %d/50   ·   生命 %d/100"), Shield, Health));
 }
 
 FText SFrontierOverlayWidget::GetBossNameText() const

@@ -306,6 +306,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	float GetActiveBossHealthFraction() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	bool IsActiveBossEnraged() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetPlayerHealthFraction() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetPlayerShieldFraction() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetPlayerHealthInt() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetPlayerShieldInt() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetPlayerHitFlashAlpha() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool ShouldShowVitalsHud() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	FString GetCombatBannerText() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool IsCombatBannerVisible() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool WasDefeatedByHealth() const;
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
 	UFrontierChallengeManager* GetChallengeManager() const { return ChallengeManager; }
 	const TArray<FFrontierDroneScreenMarker>& GetCachedTargetMarkers() const { return CachedTargetMarkers; }

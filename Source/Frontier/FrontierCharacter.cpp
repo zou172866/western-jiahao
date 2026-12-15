@@ -228,6 +228,14 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	const float TargetOffsetZ = bIsCrouched ? CrouchedEyeOffsetZ : StandingEyeOffsetZ;
 	const float BlendAlpha = 1.0f - FMath::Exp(-18.0f * FMath::Clamp(DeltaSeconds, 0.0f, 0.1f));
 	CurrentCameraOffsetZ = FMath::Lerp(CurrentCameraOffsetZ, TargetOffsetZ, BlendAlpha);
+
+	const float DtClamped = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
+	HitFlashAlpha = FMath::Max(0.0f, HitFlashAlpha - DtClamped * 2.4f);
+	TimeSinceDamageSec += DtClamped;
+	if (TimeSinceDamageSec >= ShieldRegenDelaySec && CurrentHealth > 0.0f && CurrentShield < MaxArenaShield)
+	{
+		CurrentShield = FMath::Min(MaxArenaShield, CurrentShield + ShieldRegenRatePerSec * DtClamped);
+	}
 	if (FirstPersonCamera)
 	{
 		FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, CurrentCameraOffsetZ));
@@ -668,6 +676,50 @@ FVector AFrontierCharacter::GetMuzzleWorldLocation() const
 void AFrontierCharacter::TriggerCameraFovPunch(float Degrees)
 {
 	CameraFovPunchDeg = FMath::Clamp(CameraFovPunchDeg + Degrees, -4.0f, 10.0f);
+}
+
+void AFrontierCharacter::ResetArenaVitals()
+{
+	CurrentHealth = MaxArenaHealth;
+	CurrentShield = MaxArenaShield;
+	TimeSinceDamageSec = 99.0f;
+	HitFlashAlpha = 0.0f;
+}
+
+bool AFrontierCharacter::ApplyArenaDamage(float Amount)
+{
+	if (Amount <= 0.0f || CurrentHealth <= 0.0f)
+	{
+		return CurrentHealth <= 0.0f;
+	}
+	TimeSinceDamageSec = 0.0f;
+	HitFlashAlpha = 1.0f;
+	TriggerCameraFovPunch(-1.8f);
+
+	float Remaining = Amount;
+	if (CurrentShield > 0.0f)
+	{
+		const float Absorbed = FMath::Min(CurrentShield, Remaining);
+		CurrentShield -= Absorbed;
+		Remaining -= Absorbed;
+	}
+	if (Remaining > 0.0f)
+	{
+		CurrentHealth = FMath::Max(0.0f, CurrentHealth - Remaining);
+	}
+	return CurrentHealth <= 0.0f;
+}
+
+void AFrontierCharacter::RestoreArenaVitals(float HealthAmount, float ShieldAmount)
+{
+	if (HealthAmount > 0.0f)
+	{
+		CurrentHealth = FMath::Clamp(CurrentHealth + HealthAmount, 0.0f, MaxArenaHealth);
+	}
+	if (ShieldAmount > 0.0f)
+	{
+		CurrentShield = FMath::Clamp(CurrentShield + ShieldAmount, 0.0f, MaxArenaShield);
+	}
 }
 
 void AFrontierCharacter::TriggerWeaponRecoil()

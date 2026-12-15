@@ -36,6 +36,19 @@ enum class EFrontierEnemyRig : uint8
 	AerialTesseract,
 };
 
+struct FFrontierEnemyAttackEvent
+{
+	bool bTriggered = false;
+	bool bMelee = false;
+	FVector Origin = FVector::ZeroVector;
+	FVector Direction = FVector::ForwardVector;
+	float Damage = 10.0f;
+	float BoltSpeedCm = 1200.0f;
+	FLinearColor Color = FLinearColor(1.0f, 0.34f, 0.10f, 1.0f);
+	int32 BurstCount = 1;
+	float SpreadDeg = 0.0f;
+};
+
 struct FFrontierEnemySpec
 {
 	EFrontierEnemyKind Kind = EFrontierEnemyKind::Goblin;
@@ -72,10 +85,15 @@ public:
 
 	void InitializeEnemy(EFrontierEnemyKind InKind, const FVector& InSpawnLocation, int32 InSlotIndex);
 	void SetEnemyActive(bool bInActive);
-	void TickEnemy(float DeltaSeconds, const FVector& PlayerLocation);
+	void TickEnemy(float DeltaSeconds, const FVector& PlayerLocation, bool bCanAttack = true, FFrontierEnemyAttackEvent* OutAttack = nullptr);
 
 	/** Applies damage; returns true if this hit killed the enemy. */
 	bool ApplyDamage(float Amount, bool bIsHeadshot);
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	bool IsEnraged() const { return bEnraged; }
+
+	bool ConsumeJustEnraged();
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	bool IsEnemyActive() const { return bEnemyActive; }
@@ -143,6 +161,11 @@ private:
 	float AnimTime = 0.0f;
 	float StridePhase = 0.0f;
 	float HitFlinchAlpha = 0.0f;
+	float AttackCooldownSec = 1.8f;
+	float AttackTelegraphSec = 0.0f;
+	float AttackTelegraphAlpha = 0.0f;
+	bool bEnraged = false;
+	bool bJustEnraged = false;
 	float DeathElapsed = 0.0f;
 	float LastFloorGapCm = 0.0f;
 	float LastProceduralBoneAngleDeg = 0.0f;

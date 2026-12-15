@@ -9,6 +9,7 @@
 class AFrontierCharacter;
 class AFrontierDroneActor;
 class AFrontierEnemyActor;
+class AFrontierProjectileActor;
 class APlayerController;
 class UFrontierAudioSynth;
 
@@ -39,11 +40,17 @@ public:
 	void StartEnemyWaveRun();
 	void SpawnShrineEncounter(bool bMountainBoss);
 	void ClearAllEnemies();
+	void ClearAllProjectiles();
 	void SetEnemiesHidden(bool bHide);
 	void RestoreState(bool bInChallengeMode, int32 InWave, int32 InCleared, int32 InAttempts, int32 InMagazine, float InElapsed);
 
-	/** Returns true if challenge just finished (won or time expired). */
-	bool TickRun(float DeltaSeconds, bool bMuted, const FVector& PlayerLocation = FVector(-1750.0f, 0.0f, 91.0f));
+	/** Returns true if challenge just finished (won, time expired, or player defeated). */
+	bool TickRun(
+		float DeltaSeconds,
+		bool bMuted,
+		const FVector& PlayerLocation = FVector(-1750.0f, 0.0f, 91.0f),
+		AFrontierCharacter* PlayerChar = nullptr,
+		bool bPlayerVulnerable = true);
 
 	/** Returns true if a shot was fired. Sets OutJustCompleted if 9th bird was hit. */
 	bool TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted);
@@ -78,6 +85,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveDamagePopupCount() const { return DamagePopups.Num(); }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetActiveProjectileCount() const { return Projectiles.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetProjectilesSpawnedCount() const { return ProjectilesSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetPlayerDamageEventsCount() const { return PlayerDamageEventsCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	FString GetCombatBannerText() const { return CombatBannerRemaining > 0.0f ? CombatBannerText : FString(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool IsCombatBannerVisible() const { return CombatBannerRemaining > 0.0f && !CombatBannerText.IsEmpty(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool WasDefeatedByHealth() const { return bDefeatedByPlayerHealth; }
+
+	void ShowCombatBanner(const FString& Text, float DurationSec = 3.0f);
+
 	bool WasLastHitCritical() const { return bLastHitCritical; }
 	const TArray<FFrontierDamagePopup>& GetDamagePopups() const { return DamagePopups; }
 
@@ -95,7 +122,7 @@ public:
 	float GetActiveTimeLimitSec() const { return IsEnemyWaveTrack() ? EnemyWaveTimeLimitSec : TimeLimitSec; }
 
 	bool IsChallengeMode() const { return bChallengeMode; }
-	bool DidWin() const { return Cleared >= GetTotalTargets(); }
+	bool DidWin() const { return !bDefeatedByPlayerHealth && Cleared >= GetTotalTargets(); }
 	float GetElapsedSec() const { return ElapsedSec; }
 	int32 GetCleared() const { return Cleared; }
 	int32 GetAttempts() const { return Attempts; }
@@ -123,6 +150,9 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<AFrontierEnemyActor>> Enemies;
 
+	UPROPERTY()
+	TArray<TObjectPtr<AFrontierProjectileActor>> Projectiles;
+
 	EFrontierChallengeTrack ChallengeTrack = EFrontierChallengeTrack::ClockworkBirds;
 	EFrontierWeaponId ActiveWeaponId = EFrontierWeaponId::AWM;
 	TMap<EFrontierWeaponId, int32> WeaponMagazines;
@@ -145,5 +175,10 @@ private:
 	int32 ShotSeed = 1895;
 	int32 LastShotHeadshots = 0;
 	int32 VfxSpawnCount = 0;
+	int32 ProjectilesSpawnedCount = 0;
+	int32 PlayerDamageEventsCount = 0;
+	bool bDefeatedByPlayerHealth = false;
+	FString CombatBannerText;
+	float CombatBannerRemaining = 0.0f;
 	TArray<FFrontierDamagePopup> DamagePopups;
 };

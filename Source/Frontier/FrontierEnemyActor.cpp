@@ -159,6 +159,11 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 	AnimTime = static_cast<float>(InSlotIndex) * 1.13f;
 	StridePhase = static_cast<float>(InSlotIndex) * 1.7f;
 	HitFlinchAlpha = 0.0f;
+	AttackCooldownSec = 1.65f + static_cast<float>(InSlotIndex % 4) * 0.48f;
+	AttackTelegraphSec = 0.0f;
+	AttackTelegraphAlpha = 0.0f;
+	bEnraged = false;
+	bJustEnraged = false;
 	DeathElapsed = 0.0f;
 	bDying = false;
 	LastFloorGapCm = 0.0f;
@@ -244,7 +249,17 @@ void AFrontierEnemyActor::ApplyBoneDelta(FName BoneName, const FRotator& DeltaRo
 	EnemyMesh->SetBoneTransformByName(BoneName, Out, EBoneSpaces::ComponentSpace);
 }
 
-void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLocation)
+bool AFrontierEnemyActor::ConsumeJustEnraged()
+{
+	if (bJustEnraged)
+	{
+		bJustEnraged = false;
+		return true;
+	}
+	return false;
+}
+
+void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLocation, bool bCanAttack, FFrontierEnemyAttackEvent* OutAttack)
 {
 	if (!bEnemyActive)
 	{
@@ -320,7 +335,8 @@ void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLoc
 
 		if (!MoveDir.IsNearlyZero())
 		{
-			MoveSpeedUsed = Spec.MoveSpeedCm * (HitFlinchAlpha > 0.1f ? 0.45f : 1.0f);
+			const float EnrageSpeedBoost = bEnraged ? 1.28f : 1.0f;
+			MoveSpeedUsed = Spec.MoveSpeedCm * EnrageSpeedBoost * (HitFlinchAlpha > 0.1f ? 0.45f : 1.0f);
 			CurLoc.X = FMath::Clamp(CurLoc.X + MoveDir.X * MoveSpeedUsed * Dt, -1420.0f, 1480.0f);
 			CurLoc.Y = FMath::Clamp(CurLoc.Y + MoveDir.Y * MoveSpeedUsed * Dt, -980.0f, 980.0f);
 		}
@@ -338,8 +354,91 @@ void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLoc
 		SetActorRotation(NewRot);
 	}
 
-	// Hit scale feedback pop
-	const float HitPop = 1.0f + 0.05f * FMath::Sin(PI * HitFlinchAlpha);
+	// Live combat attack cadence & telegraph windup (melee bruisers vs ranged plasma bolts vs Boss fan barrage)
+	if (bCanAttack && OutAttack)
+	{
+		const bool bMeleeEnemy =
+			(EnemyKind == EFrontierEnemyKind::Goblin ||
+			 EnemyKind == EFrontierEnemyKind::Stalker ||
+			 EnemyKind == EFrontierEnemyKind::Reaper ||
+			 EnemyKind == EFrontierEnemyKind::Loader ||
+			 EnemyKind == EFrontierEnemyKind::Juggernaut ||
+			 EnemyKind == EFrontierEnemyKind::Bastion);
+
+		const float DistToPlayer = FVector::Dist2D(CurLoc, PlayerLocation);
+		const float EffectiveRange = bMeleeEnemy ? (Spec.PreferredRangeCm + 125.0f) : 2800.0f;
+
+		if (AttackTelegraphSec > 0.0f)
+		{
+			AttackTelegraphSec = FMath::Max(0.0f, AttackTelegraphSec - Dt);
+			AttackTelegraphAlpha = FMath::Clamp(1.0f - (AttackTelegraphSec / 0.42f), 0.0f, 1.0f);
+			if (AttackTelegraphSec <= 0.0f)
+			{
+				const FVector FireOrigin = GetBodyTargetWorld() + FVector(0.0f, 0.0f, bIsBoss ? 48.0f : 18.0f);
+				const FVector TargetAim = PlayerLocation + FVector(0.0f, 0.0f, 18.0f);
+				const FVector AimDir = (TargetAim - FireOrigin).GetSafeNormal();
+				if (bMeleeEnemy)
+				{
+					if (DistToPlayer <= EffectiveRange + 75.0f)
+					{
+						OutAttack->bTriggered = true;
+						OutAttack->bMelee = true;
+						OutAttack->Origin = FireOrigin;
+						OutAttack->Direction = AimDir;
+						OutAttack->Damage = (EnemyKind == EFrontierEnemyKind::Juggernaut || EnemyKind == EFrontierEnemyKind::Loader) ? 16.0f : 11.0f;
+						OutAttack->Color = FLinearColor(1.0f, 0.22f, 0.10f, 1.0f);
+					}
+					AttackCooldownSec = 1.65f;
+				}
+				else if (bIsBoss)
+				{
+					OutAttack->bTriggered = true;
+					OutAttack->bMelee = false;
+					OutAttack->Origin = FireOrigin;
+					OutAttack->Direction = AimDir;
+					OutAttack->Damage = bEnraged ? 15.0f : 12.0f;
+					OutAttack->BoltSpeedCm = bEnraged ? 1320.0f : 1180.0f;
+					OutAttack->Color = bEnraged ? FLinearColor(1.0f, 0.18f, 0.06f, 1.0f) : FLinearColor(1.0f, 0.56f, 0.12f, 1.0f);
+					OutAttack->BurstCount = bEnraged ? 5 : 3;
+					OutAttack->SpreadDeg = bEnraged ? 28.0f : 16.0f;
+					AttackCooldownSec = bEnraged ? 1.75f : 2.35f;
+				}
+				else
+				{
+					const bool bCyanEnergy = (EnemyKind == EFrontierEnemyKind::Weaver || EnemyKind == EFrontierEnemyKind::Prism || bAerial);
+					OutAttack->bTriggered = true;
+					OutAttack->bMelee = false;
+					OutAttack->Origin = FireOrigin;
+					OutAttack->Direction = AimDir;
+					OutAttack->Damage = bAerial ? 11.0f : 10.0f;
+					OutAttack->BoltSpeedCm = bAerial ? 1240.0f : 1160.0f;
+					OutAttack->Color = bCyanEnergy ? FLinearColor(0.14f, 0.82f, 1.0f, 1.0f) : FLinearColor(1.0f, 0.44f, 0.10f, 1.0f);
+					OutAttack->BurstCount = (EnemyKind == EFrontierEnemyKind::Prism || EnemyKind == EFrontierEnemyKind::Tesseract) ? 2 : 1;
+					OutAttack->SpreadDeg = (OutAttack->BurstCount > 1) ? 9.0f : 0.0f;
+					AttackCooldownSec = bAerial ? 2.45f : 2.20f;
+				}
+				AttackTelegraphAlpha = 0.0f;
+			}
+		}
+		else
+		{
+			AttackTelegraphAlpha = FMath::Max(0.0f, AttackTelegraphAlpha - Dt * 5.0f);
+			AttackCooldownSec -= Dt;
+			if (AttackCooldownSec <= 0.0f && DistToPlayer <= EffectiveRange)
+			{
+				AttackTelegraphSec = 0.42f;
+			}
+		}
+	}
+	else
+	{
+		AttackTelegraphSec = 0.0f;
+		AttackTelegraphAlpha = FMath::Max(0.0f, AttackTelegraphAlpha - Dt * 6.0f);
+	}
+
+	// Hit scale feedback pop (+ subtle pulse during attack telegraph or Boss enrage)
+	const float EnragePulse = bEnraged ? (0.025f * FMath::Sin(AnimTime * 9.0f)) : 0.0f;
+	const float HitPop = 1.0f + 0.05f * FMath::Sin(PI * HitFlinchAlpha) + 0.04f * AttackTelegraphAlpha + EnragePulse;
 	SetActorScale3D(FVector(BaseVisualScale * HitPop));
 
 	ApplyProceduralRig(Dt, MoveSpeedUsed, PlayerLocation);
@@ -375,14 +474,16 @@ void AFrontierEnemyActor::ApplyProceduralRig(float DeltaSeconds, float Horizonta
 		ApplyBoneDelta(FName(TEXT("LeftShin")), FRotator(FMath::Max(0.0f, -LegSwing * 0.85f), 0.0f, 0.0f));
 		ApplyBoneDelta(FName(TEXT("RightShin")), FRotator(FMath::Max(0.0f, LegSwing * 0.85f), 0.0f, 0.0f));
 
-		ApplyBoneDelta(FName(TEXT("LeftUpperArm")), FRotator(-ArmSwing, 0.0f, -6.0f));
-		ApplyBoneDelta(FName(TEXT("RightUpperArm")), FRotator(ArmSwing + 10.0f, 0.0f, 6.0f));
-		ApplyBoneDelta(FName(TEXT("LeftForearm")), FRotator(-14.0f - 8.0f * C, 0.0f, 0.0f));
-		ApplyBoneDelta(FName(TEXT("RightForearm")), FRotator(-18.0f + 8.0f * C, 0.0f, 0.0f));
+		const float TelegraphArmLift = 38.0f * AttackTelegraphAlpha;
+		ApplyBoneDelta(FName(TEXT("LeftUpperArm")), FRotator(-ArmSwing - TelegraphArmLift * 0.6f, 0.0f, -6.0f - 12.0f * AttackTelegraphAlpha));
+		ApplyBoneDelta(FName(TEXT("RightUpperArm")), FRotator(ArmSwing + 10.0f - TelegraphArmLift, 0.0f, 6.0f + 12.0f * AttackTelegraphAlpha));
+		ApplyBoneDelta(FName(TEXT("LeftForearm")), FRotator(-14.0f - 8.0f * C - TelegraphArmLift * 0.4f, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("RightForearm")), FRotator(-18.0f + 8.0f * C - TelegraphArmLift * 0.5f, 0.0f, 0.0f));
 
 		if (RigType == EFrontierEnemyRig::Humanoid18Boss)
 		{
-			const float SpinDeg = FMath::Fmod(AnimTime * 135.0f, 360.0f);
+			const float SpinRate = bEnraged ? 340.0f : 135.0f;
+			const float SpinDeg = FMath::Fmod(AnimTime * SpinRate, 360.0f);
 			ApplyBoneDelta(FName(TEXT("DialLeft")), FRotator(0.0f, 0.0f, SpinDeg));
 			ApplyBoneDelta(FName(TEXT("DialRight")), FRotator(0.0f, 0.0f, -SpinDeg));
 		}
@@ -432,6 +533,14 @@ bool AFrontierEnemyActor::ApplyDamage(float Amount, bool bIsHeadshot)
 	const float FinalDmg = FMath::Max(1.0f, Amount * (bIsHeadshot ? 2.0f : 1.0f));
 	CurrentHP = FMath::Max(0.0f, CurrentHP - FinalDmg);
 	HitFlinchAlpha = 1.0f;
+
+	if (bIsBoss && !bEnraged && CurrentHP > 0.0f && CurrentHP <= MaxHP * 0.5f)
+	{
+		bEnraged = true;
+		bJustEnraged = true;
+		AttackCooldownSec = 0.55f;
+		UE_LOG(LogFrontier, Log, TEXT("Boss entered Phase 2 Enrage (HP=%.0f/%.0f)"), CurrentHP, MaxHP);
+	}
 
 	if (CurrentHP <= 0.0f)
 	{

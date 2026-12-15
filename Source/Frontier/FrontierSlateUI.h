@@ -68,7 +68,9 @@ private:
 	EVisibility GetWaveToastVisibility() const;
 	EVisibility GetPropPromptVisibility() const;
 	EVisibility GetPropToastVisibility() const;
+	EVisibility GetCombatBannerVisibility() const;
 	EVisibility GetBossBarVisibility() const;
+	EVisibility GetVitalsBarVisibility() const;
 	EVisibility GetFpsVisibility() const;
 
 	FText GetTitleText() const;
@@ -84,6 +86,8 @@ private:
 	FText GetAmmoText() const;
 	FText GetPropPromptText() const;
 	FText GetPropToastText() const;
+	FText GetCombatBannerText() const;
+	FText GetVitalsText() const;
 	FText GetBossNameText() const;
 	FText GetControlTipText() const;
 	FText GetFpsText() const;

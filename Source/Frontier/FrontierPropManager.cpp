@@ -350,7 +350,8 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 		}
 		SpeedBoostRemaining = 6.0f;
 		Char->SetTemporarySpeedMultiplier(1.28f);
-		ShowToast(TEXT("秘藏宝箱开启 · 弹匣已补满 + 6秒疾行！"));
+		Char->RestoreArenaVitals(100.0f, 50.0f);
+		ShowToast(TEXT("秘藏宝箱开启 · 护盾/生命回满 + 弹匣满装 + 6秒疾行！"));
 		break;
 	}
 	case EFrontierPropKind::SupplyCrate:
@@ -362,7 +363,8 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 			Challenge->RefillCurrentMagazine();
 			Challenge->SetTemporaryReloadScale(0.55f, 8.0f);
 		}
-		ShowToast(TEXT("军需补给箱 · 弹药满装 + 8秒快换弹！"));
+		Char->RestoreArenaVitals(45.0f, 50.0f);
+		ShowToast(TEXT("军需补给箱 · 护盾回满 + 45生命 + 弹药满装！"));
 		break;
 	}
 	case EFrontierPropKind::SlotMachine:

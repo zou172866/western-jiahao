@@ -52,6 +52,8 @@ public:
 		float ScaleCm = 24.0f,
 		float LifeSec = 0.18f);
 
+	static UMaterialInterface* ResolveVfxMaterial();
+
 protected:
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> MeshComp;
@@ -60,7 +62,6 @@ protected:
 	TObjectPtr<UPointLightComponent> FlashLight;
 
 private:
-	static UMaterialInterface* ResolveVfxMaterial();
 	void BuildBeamMesh(const FVector& LocalEnd, float RadiusCm, const FLinearColor& Color);
 	void BuildOctaSphereMesh(float RadiusCm, const FLinearColor& Color);
 	void BuildStarBurstMesh(float ScaleCm, const FLinearColor& Color);

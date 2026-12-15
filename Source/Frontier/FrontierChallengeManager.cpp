@@ -5,6 +5,7 @@
 #include "FrontierCombatVfx.h"
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
+#include "FrontierProjectileActor.h"
 
 #include "Camera/CameraComponent.h"
 #include "Engine/World.h"
@@ -58,8 +59,21 @@ void UFrontierChallengeManager::EnsureDronesSpawned()
 	}
 }
 
+void UFrontierChallengeManager::ClearAllProjectiles()
+{
+	for (AFrontierProjectileActor* Bolt : Projectiles)
+	{
+		if (IsValid(Bolt))
+		{
+			Bolt->Destroy();
+		}
+	}
+	Projectiles.Reset();
+}
+
 void UFrontierChallengeManager::ClearAllEnemies()
 {
+	ClearAllProjectiles();
 	for (AFrontierEnemyActor* Enemy : Enemies)
 	{
 		if (IsValid(Enemy))
@@ -80,6 +94,19 @@ void UFrontierChallengeManager::SetEnemiesHidden(bool bHide)
 			Enemy->SetActorHiddenInGame(bHide);
 		}
 	}
+	for (AFrontierProjectileActor* Bolt : Projectiles)
+	{
+		if (IsValid(Bolt))
+		{
+			Bolt->SetActorHiddenInGame(bHide);
+		}
+	}
+}
+
+void UFrontierChallengeManager::ShowCombatBanner(const FString& Text, float DurationSec)
+{
+	CombatBannerText = Text;
+	CombatBannerRemaining = FMath::Max(0.2f, DurationSec);
 }
 
 AFrontierEnemyActor* UFrontierChallengeManager::SpawnSingleEnemy(uint8 KindValue, const FVector& SpawnLoc, int32 SlotIdx)
@@ -205,6 +232,9 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
 	bLastHitCritical = false;
+	bDefeatedByPlayerHealth = false;
+	CombatBannerRemaining = 0.0f;
+	CombatBannerText.Reset();
 	DamagePopups.Reset();
 
 	for (AFrontierDroneActor* Drone : Drones)
@@ -252,6 +282,9 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
 	bLastHitCritical = false;
+	bDefeatedByPlayerHealth = false;
+	CombatBannerRemaining = 0.0f;
+	CombatBannerText.Reset();
 	DamagePopups.Reset();
 
 	SpawnEnemyWave(0);
@@ -281,6 +314,9 @@ void UFrontierChallengeManager::RestoreState(
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
 	bLastHitCritical = false;
+	bDefeatedByPlayerHealth = false;
+	CombatBannerRemaining = 0.0f;
+	CombatBannerText.Reset();
 	DamagePopups.Reset();
 
 	const int32 ClearedInWave = bChallengeMode ? (Cleared - WaveIndex * TargetsPerWave) : TargetsPerWave;
@@ -362,8 +398,17 @@ void UFrontierChallengeManager::SetTemporaryReloadScale(float InScale, float Dur
 	TemporaryReloadRemaining = FMath::Max(0.0f, DurationSec);
 }
 
-bool UFrontierChallengeManager::TickRun(float DeltaSeconds, bool bMuted, const FVector& PlayerLocation)
+bool UFrontierChallengeManager::TickRun(
+	float DeltaSeconds,
+	bool bMuted,
+	const FVector& PlayerLocation,
+	AFrontierCharacter* PlayerChar,
+	bool bPlayerVulnerable)
 {
+	if (CombatBannerRemaining > 0.0f)
+	{
+		CombatBannerRemaining = FMath::Max(0.0f, CombatBannerRemaining - DeltaSeconds);
+	}
 	CooldownRemaining = FMath::Max(0.0f, CooldownRemaining - DeltaSeconds);
 	FlashRemaining = FMath::Max(0.0f, FlashRemaining - DeltaSeconds);
 	HitMarkerRemaining = FMath::Max(0.0f, HitMarkerRemaining - DeltaSeconds);
@@ -401,13 +446,131 @@ bool UFrontierChallengeManager::TickRun(float DeltaSeconds, bool bMuted, const F
 		}
 	}
 
-	// Tick any active plaza enemies (both EnemyWaves Challenge and Roam Shrine encounters)
+	// Tick active plaza enemies (combat AI, Boss Phase 2 enrage, melee lunges & plasma projectiles)
+	UWorld* World = CachedWorld.Get();
+	const bool bAllowEnemyAttacks = bPlayerVulnerable && !bEnemiesHiddenForAtlas;
+	bool bPlayerDiedThisTick = false;
+
 	for (AFrontierEnemyActor* Enemy : Enemies)
 	{
-		if (IsValid(Enemy) && Enemy->IsEnemyActive())
+		if (!IsValid(Enemy) || !Enemy->IsEnemyActive())
 		{
-			Enemy->TickEnemy(DeltaSeconds, PlayerLocation);
+			continue;
 		}
+		FFrontierEnemyAttackEvent AttackEv;
+		Enemy->TickEnemy(DeltaSeconds, PlayerLocation, bAllowEnemyAttacks, &AttackEv);
+
+		if (Enemy->ConsumeJustEnraged())
+		{
+			ShowCombatBanner(TEXT("铜日统领 · 狂暴阶段！小心五连火球弹幕！"), 3.6f);
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::NextWave, bMuted);
+			}
+			if (World)
+			{
+				AFrontierCombatVfx::SpawnExplosion(World, Enemy->GetBodyTargetWorld(), 360.0f, FLinearColor(1.0f, 0.20f, 0.05f, 1.0f), 0.45f);
+				++VfxSpawnCount;
+			}
+		}
+
+		if (AttackEv.bTriggered && bAllowEnemyAttacks)
+		{
+			if (AttackEv.bMelee)
+			{
+				if (PlayerChar)
+				{
+					const bool bFatal = PlayerChar->ApplyArenaDamage(AttackEv.Damage);
+					++PlayerDamageEventsCount;
+					if (AudioSynth)
+					{
+						AudioSynth->PlayCue(World, EFrontierSfxCue::PlayerHit, bMuted);
+					}
+					if (World)
+					{
+						AFrontierCombatVfx::SpawnImpactSpark(World, PlayerLocation + FVector(0.0f, 0.0f, 22.0f), AttackEv.Color, 32.0f, 0.22f);
+						++VfxSpawnCount;
+					}
+					if (bFatal)
+					{
+						bPlayerDiedThisTick = true;
+					}
+				}
+			}
+			else if (World)
+			{
+				const int32 Count = FMath::Clamp(AttackEv.BurstCount, 1, 7);
+				const FVector BaseDir = AttackEv.Direction.GetSafeNormal();
+				const FVector RightAxis = FVector::CrossProduct(FVector::UpVector, BaseDir).GetSafeNormal();
+				for (int32 b = 0; b < Count; ++b)
+				{
+					FVector Dir = BaseDir;
+					if (Count > 1 && AttackEv.SpreadDeg > SMALL_NUMBER)
+					{
+						const float Frac = (static_cast<float>(b) / static_cast<float>(Count - 1)) * 2.0f - 1.0f;
+						const float YawRad = FMath::DegreesToRadians(Frac * AttackEv.SpreadDeg * 0.5f);
+						Dir = (BaseDir * FMath::Cos(YawRad) + RightAxis * FMath::Sin(YawRad)).GetSafeNormal();
+					}
+					const float BoltRadius = Enemy->IsBossEnemy() ? 15.0f : 11.0f;
+					if (AFrontierProjectileActor* Bolt = AFrontierProjectileActor::SpawnBolt(
+						World,
+						AttackEv.Origin + Dir * 45.0f,
+						Dir * AttackEv.BoltSpeedCm,
+						AttackEv.Damage,
+						AttackEv.Color,
+						BoltRadius,
+						3.4f))
+					{
+						Projectiles.Add(Bolt);
+						++ProjectilesSpawnedCount;
+					}
+				}
+			}
+		}
+	}
+
+	// Tick active enemy projectiles
+	for (int32 i = Projectiles.Num() - 1; i >= 0; --i)
+	{
+		AFrontierProjectileActor* Bolt = Projectiles[i];
+		if (!IsValid(Bolt))
+		{
+			Projectiles.RemoveAtSwap(i);
+			continue;
+		}
+		float BoltDamage = 0.0f;
+		const bool bAlive = Bolt->TickBolt(DeltaSeconds, PlayerLocation, bAllowEnemyAttacks && PlayerChar != nullptr, BoltDamage);
+		if (BoltDamage > 0.0f && PlayerChar)
+		{
+			const bool bFatal = PlayerChar->ApplyArenaDamage(BoltDamage);
+			++PlayerDamageEventsCount;
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::PlayerHit, bMuted);
+			}
+			if (bFatal)
+			{
+				bPlayerDiedThisTick = true;
+			}
+		}
+		if (!bAlive)
+		{
+			Projectiles.RemoveAtSwap(i);
+		}
+	}
+
+	if (bPlayerDiedThisTick && PlayerChar)
+	{
+		if (bChallengeMode && IsEnemyWaveTrack())
+		{
+			bDefeatedByPlayerHealth = true;
+			ClearAllProjectiles();
+			return true;
+		}
+		// In Plaza Roam (Shrine encounters), surge shield back to full so exploration stays relaxed
+		PlayerChar->ResetArenaVitals();
+		ClearAllProjectiles();
+		ShowCombatBanner(TEXT("护盾过载脱离 · 生命与护盾已回满"), 2.8f);
 	}
 
 	if (!bChallengeMode)

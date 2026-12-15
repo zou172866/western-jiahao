@@ -42,6 +42,10 @@ public:
 	static constexpr float ScopedFovDeg = 33.0f;
 	static constexpr float CoyoteDurationSec = 0.09f;
 	static constexpr float JumpBufferDurationSec = 0.12f;
+	static constexpr float MaxArenaHealth = 100.0f;
+	static constexpr float MaxArenaShield = 50.0f;
+	static constexpr float ShieldRegenDelaySec = 3.4f;
+	static constexpr float ShieldRegenRatePerSec = 15.0f;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -133,6 +137,38 @@ public:
 
 	FVector GetMuzzleWorldLocation() const;
 	void TriggerCameraFovPunch(float Degrees);
+
+	// Round 2: Per-run Arena Vitals (non-progression, resets cleanly on every mode start)
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
+	void ResetArenaVitals();
+
+	/** Applies damage to shield first, then health; returns true if health reached 0. */
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
+	bool ApplyArenaDamage(float Amount);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
+	void RestoreArenaVitals(float HealthAmount, float ShieldAmount);
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetCurrentHealth() const { return CurrentHealth; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetMaxHealth() const { return MaxArenaHealth; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetCurrentShield() const { return CurrentShield; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetMaxShield() const { return MaxArenaShield; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetHealthFraction() const { return FMath::Clamp(CurrentHealth / MaxArenaHealth, 0.0f, 1.0f); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetShieldFraction() const { return FMath::Clamp(CurrentShield / MaxArenaShield, 0.0f, 1.0f); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetHitFlashAlpha() const { return HitFlashAlpha; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
 	bool IsGroundedOnFloor() const;
@@ -240,4 +276,9 @@ private:
 	float GaitWeight = 0.0f;
 	float MuzzleFlashRemaining = 0.0f;
 	float CameraFovPunchDeg = 0.0f;
+
+	float CurrentHealth = MaxArenaHealth;
+	float CurrentShield = MaxArenaShield;
+	float TimeSinceDamageSec = 99.0f;
+	float HitFlashAlpha = 0.0f;
 };

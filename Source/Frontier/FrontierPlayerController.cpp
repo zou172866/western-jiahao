@@ -280,7 +280,7 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 			IsInputKeyDown(EKeys::S) || IsInputKeyDown(EKeys::D);
 		if (bDone || bMoving) StopJumpShot();
 		const FVector JumpPlayerLoc = Char ? Char->GetActorLocation() : FVector(-1750.0f, 0.0f, 91.0f);
-		if (ChallengeManager && ChallengeManager->TickRun(DeltaTime, bMuted, JumpPlayerLoc) && PlayMode == EFrontierPlayMode::Challenge)
+		if (ChallengeManager && ChallengeManager->TickRun(DeltaTime, bMuted, JumpPlayerLoc, Char, false) && PlayMode == EFrontierPlayMode::Challenge)
 			FinishChallenge();
 		return;
 	}
@@ -338,7 +338,7 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 	const FVector PlayerLoc = Char ? Char->GetActorLocation() : FVector(-1750.0f, 0.0f, 91.0f);
 	if (ChallengeManager)
 	{
-		bJustFinished = ChallengeManager->TickRun(DeltaTime, bMuted, PlayerLoc);
+		bJustFinished = ChallengeManager->TickRun(DeltaTime, bMuted, PlayerLoc, Char, !IsJumpShotActive());
 	}
 	if (PropManager)
 	{
@@ -670,6 +670,7 @@ void AFrontierPlayerController::StartRunInternal(bool bChallengeMode, bool bEnem
 			PropManager->ResetProps(Char);
 		}
 		Char->ResetToStreetSpawn();
+		Char->ResetArenaVitals();
 		Char->SetEquippedWeapon(EquippedWeaponId);
 		Char->SetKnifeSkin(EquippedKnifeSkinId);
 		Char->ResetViewmodelState(true);
@@ -1687,13 +1688,84 @@ bool AFrontierPlayerController::HasActiveBoss() const
 FString AFrontierPlayerController::GetActiveBossName() const
 {
 	const AFrontierEnemyActor* Boss = ChallengeManager ? ChallengeManager->GetActiveBossEnemy() : nullptr;
-	return Boss ? Boss->GetEnemyDisplayName() : FString();
+	if (!Boss)
+	{
+		return FString();
+	}
+	return Boss->IsEnraged()
+		? FString::Printf(TEXT("%s  [狂暴]"), *Boss->GetEnemyDisplayName())
+		: Boss->GetEnemyDisplayName();
 }
 
 float AFrontierPlayerController::GetActiveBossHealthFraction() const
 {
 	const AFrontierEnemyActor* Boss = ChallengeManager ? ChallengeManager->GetActiveBossEnemy() : nullptr;
 	return Boss ? Boss->GetHealthFraction() : 0.0f;
+}
+
+bool AFrontierPlayerController::IsActiveBossEnraged() const
+{
+	const AFrontierEnemyActor* Boss = ChallengeManager ? ChallengeManager->GetActiveBossEnemy() : nullptr;
+	return Boss && Boss->IsEnraged();
+}
+
+float AFrontierPlayerController::GetPlayerHealthFraction() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? Char->GetHealthFraction() : 1.0f;
+}
+
+float AFrontierPlayerController::GetPlayerShieldFraction() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? Char->GetShieldFraction() : 1.0f;
+}
+
+int32 AFrontierPlayerController::GetPlayerHealthInt() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? FMath::CeilToInt(Char->GetCurrentHealth()) : 100;
+}
+
+int32 AFrontierPlayerController::GetPlayerShieldInt() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? FMath::CeilToInt(Char->GetCurrentShield()) : 50;
+}
+
+float AFrontierPlayerController::GetPlayerHitFlashAlpha() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? Char->GetHitFlashAlpha() : 0.0f;
+}
+
+bool AFrontierPlayerController::ShouldShowVitalsHud() const
+{
+	if (!IsFrontierPlayingMode(PlayMode) || IsJumpShotActive() || GetSniperScopeOverlayAlpha() > 0.55f)
+	{
+		return false;
+	}
+	if (IsEnemyWaveTrack() || GetAliveEnemyCount() > 0)
+	{
+		return true;
+	}
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char && (Char->GetCurrentHealth() < Char->GetMaxHealth() - 0.5f || Char->GetCurrentShield() < Char->GetMaxShield() - 0.5f);
+}
+
+FString AFrontierPlayerController::GetCombatBannerText() const
+{
+	return ChallengeManager ? ChallengeManager->GetCombatBannerText() : FString();
+}
+
+bool AFrontierPlayerController::IsCombatBannerVisible() const
+{
+	return !IsJumpShotActive() && ChallengeManager && ChallengeManager->IsCombatBannerVisible();
+}
+
+bool AFrontierPlayerController::WasDefeatedByHealth() const
+{
+	return ChallengeManager && ChallengeManager->WasDefeatedByHealth();
 }
 
 FString AFrontierPlayerController::GetQualityDisplayLabel() const
