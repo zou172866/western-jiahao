@@ -3,6 +3,7 @@
 #include "FrontierAudio.h"
 #include "FrontierChallengeManager.h"
 #include "FrontierCharacter.h"
+#include "FrontierCombatVfx.h"
 #include "FrontierPlayerController.h"
 
 #include "Camera/CameraComponent.h"
@@ -387,6 +388,14 @@ void UFrontierPropManager::TickProps(float DeltaSeconds, AFrontierCharacter* Cha
 				Char->ApplyJumpPadLaunch(Prop->GetLaunchVelocity());
 				JumpPadLaunches += 1;
 				ShowToast(FString::Printf(TEXT("%s · 弹射起飞！"), *Prop->GetDisplayName()), 1.8f);
+				if (UWorld* World = CachedWorld.Get())
+				{
+					if (AFrontierCombatVfx::SpawnShockwaveRing(World, PropLoc + FVector(0.0f, 0.0f, 18.0f), 145.0f, FLinearColor(0.24f, 0.88f, 1.0f, 1.0f), 0.34f))
+					{
+						++PropVfxSpawnedCount;
+					}
+					AFrontierCombatVfx::SpawnImpactSpark(World, PropLoc + FVector(0.0f, 0.0f, 42.0f), FLinearColor(0.32f, 0.92f, 1.0f, 1.0f), 28.0f, 0.22f);
+				}
 				if (AudioSynth)
 				{
 					AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Launch, bMuted);
@@ -466,6 +475,10 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 	TotalInteractions += 1;
 	Char->TriggerHandGesture(EFrontierHandGesture::Interact);
 
+	EFrontierSfxCue ChosenCue = EFrontierSfxCue::Interact;
+	FLinearColor BurstColor(1.0f, 0.78f, 0.24f, 1.0f);
+	float BurstRadiusCm = 130.0f;
+
 	switch (Kind)
 	{
 	case EFrontierPropKind::LootChest:
@@ -479,6 +492,8 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 		SpeedBoostRemaining = 6.0f;
 		Char->SetTemporarySpeedMultiplier(1.28f);
 		Char->RestoreArenaVitals(100.0f, 50.0f);
+		ChosenCue = EFrontierSfxCue::PickupCoin;
+		BurstColor = FLinearColor(1.0f, 0.82f, 0.22f, 1.0f);
 		ShowToast(TEXT("秘藏宝箱开启 · 护盾/生命回满 + 弹匣满装 + 6秒疾行！"));
 		break;
 	}
@@ -492,6 +507,8 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 			Challenge->SetTemporaryReloadScale(0.55f, 8.0f);
 		}
 		Char->RestoreArenaVitals(45.0f, 50.0f);
+		ChosenCue = EFrontierSfxCue::PickupHeal;
+		BurstColor = FLinearColor(0.26f, 0.94f, 0.58f, 1.0f);
 		ShowToast(TEXT("军需补给箱 · 护盾回满 + 45生命 + 弹药满装！"));
 		break;
 	}
@@ -499,6 +516,8 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 	{
 		Prop->StartCooldown(2.0f);
 		Prop->TriggerFeedback(FrontierPropAssets::VaultCoinMesh);
+		ChosenCue = EFrontierSfxCue::PickupCoin;
+		BurstColor = FLinearColor(1.0f, 0.76f, 0.18f, 1.0f);
 		const int32 Roll = (SlotSpinCounter++) % 4;
 		if (Roll == 0)
 		{
@@ -531,6 +550,7 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 	{
 		Prop->StartCooldown(1.8f);
 		Prop->TriggerFeedback();
+		BurstColor = FLinearColor(1.0f, 0.48f, 0.14f, 1.0f);
 		const int32 Step = (ForgeUseCounter++) % 2;
 		if (Step == 0)
 		{
@@ -557,6 +577,9 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 			Challenge->RefillCurrentMagazine();
 		}
 		PC->HandleShrineTriggered(false);
+		ChosenCue = EFrontierSfxCue::WaveFanfare;
+		BurstColor = FLinearColor(1.0f, 0.24f, 0.12f, 1.0f);
+		BurstRadiusCm = 210.0f;
 		ShowToast(TEXT("鲜血祭坛共鸣 · 战潮试炼已激活！"));
 		break;
 	}
@@ -570,6 +593,9 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 			Challenge->SetTemporaryReloadScale(0.55f, 10.0f);
 		}
 		PC->HandleShrineTriggered(true);
+		ChosenCue = EFrontierSfxCue::WaveFanfare;
+		BurstColor = FLinearColor(1.0f, 0.56f, 0.14f, 1.0f);
+		BurstRadiusCm = 230.0f;
 		ShowToast(TEXT("山岳祭坛共鸣 · 重甲/Boss 试炼已就绪！"));
 		break;
 	}
@@ -578,6 +604,8 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 		Prop->StartCooldown(1.5f);
 		Prop->TriggerFeedback();
 		Char->ResetToStreetSpawn();
+		BurstColor = FLinearColor(0.32f, 0.84f, 1.0f, 1.0f);
+		BurstRadiusCm = 190.0f;
 		ShowToast(TEXT("秘藏传送门 · 已跃迁回圣城街口！"));
 		break;
 	}
@@ -585,9 +613,18 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 		return false;
 	}
 
+	if (UWorld* World = CachedWorld.Get())
+	{
+		const FVector PropLoc = Prop->GetActorLocation();
+		if (AFrontierCombatVfx::SpawnShockwaveRing(World, PropLoc + FVector(0.0f, 0.0f, 20.0f), BurstRadiusCm, BurstColor, 0.36f))
+		{
+			++PropVfxSpawnedCount;
+		}
+		AFrontierCombatVfx::SpawnImpactSpark(World, Prop->GetInteractionFocusWorld(), BurstColor, 26.0f, 0.22f);
+	}
 	if (AudioSynth)
 	{
-		AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Interact, bMuted);
+		AudioSynth->PlayCue(CachedWorld.Get(), ChosenCue, bMuted);
 	}
 	UE_LOG(LogFrontier, Log, TEXT("Interacted with plaza prop: %s (Total=%d)"), *Prop->GetDisplayName(), TotalInteractions);
 	return true;
@@ -605,6 +642,13 @@ bool UFrontierPropManager::TryGrappleFocused(AFrontierCharacter* Char, AFrontier
 	Char->StartGrapplePull(TargetWorld);
 	GrappleUses += 1;
 	ShowToast(FString::Printf(TEXT("飞索抓钩 · 牵引至 %s！"), *Anchor->GetDisplayName()), 1.8f);
+	if (UWorld* World = CachedWorld.Get())
+	{
+		if (AFrontierCombatVfx::SpawnImpactSpark(World, TargetWorld, FLinearColor(0.24f, 0.90f, 1.0f, 1.0f), 32.0f, 0.24f))
+		{
+			++PropVfxSpawnedCount;
+		}
+	}
 	if (AudioSynth)
 	{
 		AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Grapple, bMuted);

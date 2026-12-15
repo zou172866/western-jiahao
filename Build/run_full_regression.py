@@ -36,6 +36,7 @@ SUITES = [
     ("opt_r16_soak", "test_opt_round16_quality_soak.py", "opt_round16_quality_soak_report.json"),
     ("opt_r17_audio", "test_opt_round17_audio_shrine.py", "opt_round17_audio_shrine_report.json"),
     ("opt_r18_menu", "test_opt_round18_menu_settings.py", "opt_round18_menu_settings_report.json"),
+    ("opt_r19_prop_vfx", "test_opt_round19_prop_vfx_kinesthetics.py", "opt_round19_prop_vfx_report.json"),
 ]
 
 

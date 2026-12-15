@@ -272,6 +272,7 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 			{
 				const FVector FeetLoc = GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 8.0f);
 				AFrontierCombatVfx::SpawnImpactSpark(World, FeetLoc, FLinearColor(0.32f, 0.88f, 1.0f, 1.0f), 28.0f, 0.22f);
+				AFrontierCombatVfx::SpawnShockwaveRing(World, FeetLoc, 105.0f, FLinearColor(0.32f, 0.88f, 1.0f, 1.0f), 0.28f);
 			}
 		}
 		else
@@ -303,6 +304,15 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	UpdateMovementSpeed();
 
 	const float DtClamped = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
+	if (!bWasGroundedLastTick && bGrounded && PrevVelocityZ < -420.0f)
+	{
+		const float ImpactStrength = FMath::Clamp((-PrevVelocityZ - 420.0f) / 900.0f, 0.25f, 1.0f);
+		LandDipAlpha = FMath::Max(LandDipAlpha, ImpactStrength);
+		TriggerCameraShake(ImpactStrength * 0.24f);
+	}
+	bWasGroundedLastTick = bGrounded;
+	PrevVelocityZ = Move ? Move->Velocity.Z : 0.0f;
+
 	SlideRollAlpha = FMath::Lerp(SlideRollAlpha, bSliding ? 1.0f : 0.0f, 1.0f - FMath::Exp(-14.0f * DtClamped));
 	const float TargetOffsetZ = bSliding
 		? (CrouchedEyeOffsetZ - 11.0f)
@@ -780,6 +790,11 @@ void AFrontierCharacter::TriggerCameraShake(float Strength)
 	CameraShakeIntensity = FMath::Clamp(FMath::Max(CameraShakeIntensity, Strength), 0.0f, 1.35f);
 }
 
+float AFrontierCharacter::GetActiveFovDeg() const
+{
+	return FirstPersonCamera ? FirstPersonCamera->FieldOfView : DefaultFovDeg;
+}
+
 void AFrontierCharacter::ResetArenaVitals()
 {
 	CurrentHealth = MaxArenaHealth;
@@ -982,6 +997,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 	}
 	PlungerDepressAlpha = FMath::Max(0.0f, PlungerDepressAlpha - Dt * 2.5f);
 	CameraFovPunchDeg *= FMath::Exp(-Dt * 14.0f);
+	LandDipAlpha *= FMath::Exp(-Dt * 11.5f);
 
 	if (MuzzleFlashRemaining > 0.0f)
 	{
@@ -1000,7 +1016,8 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 
 	if (FirstPersonCamera)
 	{
-		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) - 3.5f * SteadyAimAlpha + CameraFovPunchDeg;
+		const float SlideFovSurge = 4.5f * SlideRollAlpha * (1.0f - ScopeZoomAlpha);
+		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) - 3.5f * SteadyAimAlpha + SlideFovSurge + CameraFovPunchDeg;
 		FirstPersonCamera->SetFieldOfView(TargetFov);
 	}
 
@@ -1054,9 +1071,9 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		const FVector LocalPos(
 			22.2f + AdsShiftX - KickBack,
 			14.8f + AdsShiftY + SwayRight + GatlingRumble * 0.25f,
-			-11.6f - 8.2f * Dip - 9.0f * DrawDip + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
+			-11.6f - 8.2f * Dip - 9.0f * DrawDip - 4.2f * LandDipAlpha + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
 		const FRotator LocalRot(
-			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip + InspectPitch,
+			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip - 6.5f * LandDipAlpha + InspectPitch,
 			-7.9f + InspectYaw,
 			-17.8f * Dip + InspectRoll + DrawRollDeg - 10.5f * SlideRollAlpha + GatlingRumble);
 

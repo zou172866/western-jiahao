@@ -173,6 +173,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Camera")
 	float GetCameraShakeIntensity() const { return CameraShakeIntensity; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	float GetLandDipAlpha() const { return LandDipAlpha; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Camera")
+	float GetActiveFovDeg() const;
+
 	// Round 2: Per-run Arena Vitals (non-progression, resets cleanly on every mode start)
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
 	void ResetArenaVitals();
@@ -340,6 +346,9 @@ private:
 	float CameraFovPunchDeg = 0.0f;
 	float CameraShakeIntensity = 0.0f;
 	float CameraShakePhase = 0.0f;
+	bool bWasGroundedLastTick = true;
+	float PrevVelocityZ = 0.0f;
+	float LandDipAlpha = 0.0f;
 
 	float CurrentHealth = MaxArenaHealth;
 	float CurrentShield = MaxArenaShield;

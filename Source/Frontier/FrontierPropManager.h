@@ -72,6 +72,9 @@ public:
 	int32 GetGrappleUseCount() const { return GrappleUses; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
+	int32 GetPropVfxSpawnedCount() const { return PropVfxSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
 	float GetSpeedBoostRemaining() const { return SpeedBoostRemaining; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
@@ -122,5 +125,6 @@ private:
 	int32 TotalInteractions = 0;
 	int32 JumpPadLaunches = 0;
 	int32 GrappleUses = 0;
+	int32 PropVfxSpawnedCount = 0;
 	bool bPropsHiddenForAtlas = false;
 };
