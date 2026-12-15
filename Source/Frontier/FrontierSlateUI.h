@@ -41,8 +41,13 @@ private:
 		TAttribute<FText> LabelAttr,
 		TAttribute<bool> ActiveAttr,
 		float Width);
+	TSharedRef<SWidget> MakeSettingsPillButton(
+		const FString& SettingId,
+		TAttribute<FText> LabelAttr,
+		TAttribute<bool> HighlightAttr);
 
 	FReply HandleButtonClicked(int32 Index);
+	FReply HandleSettingPillClicked(FString SettingId);
 	FReply HandlePortraitActionClicked(FString ActionId);
 	FReply HandleOpenPortraitClicked();
 	FReply HandleOpenAtlasClicked();
@@ -78,6 +83,11 @@ private:
 	FText GetHintText() const;
 	FText GetButtonLabel(int32 Index) const;
 	FText GetSettingsSummaryText() const;
+	FText GetQualityPillText() const;
+	FText GetSensitivityPillText() const;
+	FText GetFpsPillText() const;
+	FText GetVSyncPillText() const;
+	FText GetMutePillText() const;
 	FText GetBestRecordText() const;
 	FText GetWaveText() const;
 	FText GetTimerText() const;

@@ -33,6 +33,9 @@ public:
 	bool bMuted = false;
 
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Frontier|Save")
+	float LookSensitivity = 1.0f;
+
+	UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Frontier|Save")
 	float BestPlazaChallengeSec = 0.0f;
 
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category = "Frontier|Save")

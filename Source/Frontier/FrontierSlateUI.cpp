@@ -715,7 +715,7 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 				]
 			]
 
-			// Bottom shortcuts and live settings bar
+			// Bottom interactive clickable settings bar + live status readout
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Bottom)
@@ -723,17 +723,72 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 				SNew(SBorder)
 				.BorderImage(WhiteBrush)
 				.BorderBackgroundColor(FrontierPalette::Ink)
-				.Padding(FMargin(74.0f, 16.0f, 74.0f, 16.0f))
+				.Padding(FMargin(74.0f, 11.0f, 74.0f, 11.0f))
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+					[
+						MakeSettingsPillButton(
+							TEXT("quality"),
+							TAttribute<FText>::CreateSP(this, &SFrontierOverlayWidget::GetQualityPillText),
+							true)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+					[
+						MakeSettingsPillButton(
+							TEXT("sensitivity"),
+							TAttribute<FText>::CreateSP(this, &SFrontierOverlayWidget::GetSensitivityPillText),
+							false)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+					[
+						MakeSettingsPillButton(
+							TEXT("fps"),
+							TAttribute<FText>::CreateSP(this, &SFrontierOverlayWidget::GetFpsPillText),
+							TAttribute<bool>::CreateLambda([this]() { return OwnerController.IsValid() && OwnerController->IsFpsVisible(); }))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+					[
+						MakeSettingsPillButton(
+							TEXT("vsync"),
+							TAttribute<FText>::CreateSP(this, &SFrontierOverlayWidget::GetVSyncPillText),
+							TAttribute<bool>::CreateLambda([this]() { return OwnerController.IsValid() && OwnerController->IsVSyncEnabled(); }))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(0.0f, 0.0f, 8.0f, 0.0f))
+					[
+						MakeSettingsPillButton(
+							TEXT("mute"),
+							TAttribute<FText>::CreateSP(this, &SFrontierOverlayWidget::GetMutePillText),
+							TAttribute<bool>::CreateLambda([this]() { return OwnerController.IsValid() && OwnerController->IsAudioMuted(); }))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
 					.VAlign(VAlign_Center)
 					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("F1 性能   F2 均衡   F3 精细    ·    F4 帧率    ·    F11 全屏    ·    V 垂直同步    ·    M 静音")))
-						.Font(MakeFont(14.0f, false))
-						.ColorAndOpacity(FrontierPalette::Dim)
+						MakeSettingsPillButton(
+							TEXT("fullscreen"),
+							FText::FromString(TEXT("全屏 F11")),
+							false)
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					[
+						SNullWidget::NullWidget
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -741,7 +796,7 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Text(this, &SFrontierOverlayWidget::GetSettingsSummaryText)
-						.Font(MakeFont(14.0f, true))
+						.Font(MakeFont(13.0f, true))
 						.ColorAndOpacity(FrontierPalette::Gold)
 					]
 				]
@@ -2589,11 +2644,85 @@ TSharedRef<SWidget> SFrontierOverlayWidget::MakePortraitTabButton(
 		];
 }
 
+TSharedRef<SWidget> SFrontierOverlayWidget::MakeSettingsPillButton(
+	const FString& SettingId,
+	TAttribute<FText> LabelAttr,
+	TAttribute<bool> HighlightAttr)
+{
+	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetBrush("GenericWhiteBox");
+	return SNew(SButton)
+		.ButtonStyle(&TransparentButtonStyle)
+		.Cursor(EMouseCursor::Hand)
+		.ContentPadding(FMargin(0.0f))
+		.OnClicked(this, &SFrontierOverlayWidget::HandleSettingPillClicked, SettingId)
+		[
+			SNew(SBorder)
+			.BorderImage(WhiteBrush)
+			.BorderBackgroundColor_Lambda([HighlightAttr]()
+			{
+				return HighlightAttr.Get(false) ? FrontierPalette::RuleGold : FrontierPalette::BorderSoft;
+			})
+			.Padding(FMargin(1.0f))
+			[
+				SNew(SBorder)
+				.BorderImage(WhiteBrush)
+				.BorderBackgroundColor_Lambda([HighlightAttr]()
+				{
+					return HighlightAttr.Get(false)
+						? FLinearColor(0.20f, 0.125f, 0.075f, 0.94f)
+						: FLinearColor(0.095f, 0.062f, 0.044f, 0.88f);
+				})
+				.Padding(FMargin(11.0f, 5.0f))
+				[
+					SNew(STextBlock)
+					.Text(LabelAttr)
+					.Font(MakeFont(12.5f, true))
+					.ColorAndOpacity_Lambda([HighlightAttr]()
+					{
+						return HighlightAttr.Get(false) ? FrontierPalette::Gold : FrontierPalette::Ivory;
+					})
+				]
+			]
+		];
+}
+
 FReply SFrontierOverlayWidget::HandleButtonClicked(int32 Index)
 {
 	if (AFrontierPlayerController* PC = OwnerController.Get())
 	{
 		PC->ExecuteMenuAction(Index);
+	}
+	return FReply::Handled();
+}
+
+FReply SFrontierOverlayWidget::HandleSettingPillClicked(FString SettingId)
+{
+	if (AFrontierPlayerController* PC = OwnerController.Get())
+	{
+		if (SettingId == TEXT("quality"))
+		{
+			PC->CycleQualityPreset();
+		}
+		else if (SettingId == TEXT("sensitivity"))
+		{
+			PC->CycleLookSensitivity();
+		}
+		else if (SettingId == TEXT("fps"))
+		{
+			PC->ToggleFpsDisplay();
+		}
+		else if (SettingId == TEXT("vsync"))
+		{
+			PC->ToggleVSync();
+		}
+		else if (SettingId == TEXT("mute"))
+		{
+			PC->ToggleMute();
+		}
+		else if (SettingId == TEXT("fullscreen"))
+		{
+			PC->ToggleFullscreen();
+		}
 	}
 	return FReply::Handled();
 }
@@ -2926,6 +3055,36 @@ FText SFrontierOverlayWidget::GetSettingsSummaryText() const
 	return PC ? FText::FromString(PC->GetSettingsSummaryString()) : FText::GetEmpty();
 }
 
+FText SFrontierOverlayWidget::GetQualityPillText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return FText::FromString(FString::Printf(TEXT("画质：%s  F1-F3"), PC ? *PC->GetQualityDisplayLabel() : TEXT("均衡")));
+}
+
+FText SFrontierOverlayWidget::GetSensitivityPillText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return FText::FromString(FString::Printf(TEXT("灵敏度：%.2f×"), PC ? PC->GetLookSensitivity() : 1.0f));
+}
+
+FText SFrontierOverlayWidget::GetFpsPillText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return FText::FromString((PC && PC->IsFpsVisible()) ? TEXT("帧率：开  F4") : TEXT("帧率：关  F4"));
+}
+
+FText SFrontierOverlayWidget::GetVSyncPillText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return FText::FromString((PC && PC->IsVSyncEnabled()) ? TEXT("同步：开  V") : TEXT("同步：关  V"));
+}
+
+FText SFrontierOverlayWidget::GetMutePillText() const
+{
+	const AFrontierPlayerController* PC = OwnerController.Get();
+	return FText::FromString((PC && PC->IsAudioMuted()) ? TEXT("静音：开  M") : TEXT("静音：关  M"));
+}
+
 FText SFrontierOverlayWidget::GetBestRecordText() const
 {
 	const AFrontierPlayerController* PC = OwnerController.Get();
@@ -3194,6 +3353,11 @@ FText SFrontierOverlayWidget::GetAtlasRoamHeaderText() const
 	const FFrontierAtlasMapSpec* Spec = Atlas ? Atlas->GetCurrentSpec() : nullptr;
 	const FString MapTitle = Spec ? Spec->Name : TEXT("场景漫游");
 	const FString ModeLabel = (GetPlayMode() == EFrontierPlayMode::AtlasFly) ? TEXT("自由飞行") : TEXT("步行漫游");
+	const float GravMult = Atlas ? Atlas->GetCurrentGravityMult() : 1.0f;
+	if (!FMath::IsNearlyEqual(GravMult, 1.0f, 0.05f))
+	{
+		return FText::FromString(FString::Printf(TEXT("%s   /   %s   ·   重力 %.1f×"), *MapTitle, *ModeLabel, GravMult));
+	}
 	return FText::FromString(FString::Printf(TEXT("%s   /   %s"), *MapTitle, *ModeLabel));
 }
 

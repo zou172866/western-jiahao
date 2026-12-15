@@ -213,6 +213,18 @@ public:
 	void SetQualityPreset(int32 LevelIndex);
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Settings")
+	void CycleQualityPreset();
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Settings")
+	void CycleLookSensitivity();
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Settings")
+	void SetLookSensitivity(float InSensitivity);
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Settings")
+	float GetLookSensitivity() const { return LookSensitivity; }
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Settings")
 	void ToggleFpsDisplay();
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Settings")

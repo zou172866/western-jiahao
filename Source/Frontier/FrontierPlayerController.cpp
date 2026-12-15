@@ -1521,6 +1521,40 @@ void AFrontierPlayerController::SetQualityPreset(int32 LevelIndex)
 	}
 }
 
+void AFrontierPlayerController::CycleQualityPreset()
+{
+	SetQualityPreset((QualityLevel + 1) % 3);
+}
+
+void AFrontierPlayerController::SetLookSensitivity(float InSensitivity)
+{
+	LookSensitivity = FMath::Clamp(InSensitivity, 0.35f, 2.5f);
+	SaveProfileToDisk();
+	if (OverlayWidget.IsValid())
+	{
+		OverlayWidget->RefreshState();
+	}
+}
+
+void AFrontierPlayerController::CycleLookSensitivity()
+{
+	static constexpr float Presets[4] = { 0.75f, 1.00f, 1.35f, 1.75f };
+	int32 NextIdx = 1;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (LookSensitivity < Presets[i] - 0.05f)
+		{
+			NextIdx = i;
+			break;
+		}
+		if (i == 3)
+		{
+			NextIdx = 0;
+		}
+	}
+	SetLookSensitivity(Presets[NextIdx]);
+}
+
 void AFrontierPlayerController::ToggleFpsDisplay()
 {
 	bShowFps = !bShowFps;
@@ -1577,6 +1611,7 @@ bool AFrontierPlayerController::SaveProfileToDisk()
 	SaveObj->bVSync = bVSyncEnabled;
 	SaveObj->bShowFps = bShowFps;
 	SaveObj->bMuted = bMuted;
+	SaveObj->LookSensitivity = LookSensitivity;
 	SaveObj->BestPlazaChallengeSec = BestChallengeTimeSec;
 	SaveObj->CompletedCampaignStages = CompletedCampaignStages;
 	SaveObj->VisitedAtlasMaps = VisitedAtlasMaps;
@@ -1599,6 +1634,7 @@ bool AFrontierPlayerController::LoadProfileFromDisk()
 	bVSyncEnabled = Loaded->bVSync;
 	bShowFps = Loaded->bShowFps;
 	bMuted = Loaded->bMuted;
+	LookSensitivity = FMath::Clamp(Loaded->LookSensitivity > 0.05f ? Loaded->LookSensitivity : 1.0f, 0.35f, 2.5f);
 	BestChallengeTimeSec = FMath::Clamp(Loaded->BestPlazaChallengeSec, 0.0f, UFrontierChallengeManager::TimeLimitSec);
 	CompletedCampaignStages = Loaded->CompletedCampaignStages;
 	VisitedAtlasMaps = Loaded->VisitedAtlasMaps;
