@@ -92,6 +92,14 @@ public:
 	int32 GetDeathBurstsSpawnedCount() const { return DeathBurstsSpawnedCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetBossSlamsTriggeredCount() const { return BossSlamsTriggeredCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetActiveKillFeedCount() const { return KillFeed.Num(); }
+
+	const TArray<FFrontierKillFeedEntry>& GetKillFeed() const { return KillFeed; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveDamagePopupCount() const { return DamagePopups.Num(); }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -184,6 +192,8 @@ public:
 
 private:
 	void RegisterArenaKills(int32 KillsAdded);
+	void PushKillFeed(const FString& WeaponTag, const FString& VictimName, bool bHeadshot, bool bExplosive, bool bBoss);
+	FString GetActiveWeaponShortTag() const;
 	void MaybeSpawnEnemyDrop(AFrontierEnemyActor* KilledEnemy, const AFrontierCharacter* PlayerChar);
 	void EnsureBarrelsSpawned();
 	void DetonateBarrel(AFrontierExplosiveBarrel* Barrel, bool bMuted, bool& OutJustCompleted);
@@ -235,6 +245,7 @@ private:
 	int32 VfxSpawnCount = 0;
 	int32 ShellEjectsSpawnedCount = 0;
 	int32 DeathBurstsSpawnedCount = 0;
+	int32 BossSlamsTriggeredCount = 0;
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
 	int32 BarrelDetonationsCount = 0;
@@ -252,4 +263,5 @@ private:
 	FString CombatBannerText;
 	float CombatBannerRemaining = 0.0f;
 	TArray<FFrontierDamagePopup> DamagePopups;
+	TArray<FFrontierKillFeedEntry> KillFeed;
 };

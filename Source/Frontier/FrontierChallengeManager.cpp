@@ -148,6 +148,7 @@ void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel,
 			{
 				++KilledEnemies;
 				MaybeSpawnEnemyDrop(Enemy, nullptr);
+				PushKillFeed(TEXT("炸药桶"), Enemy->GetEnemyDisplayName(), false, true, Enemy->IsBossEnemy());
 				if (World && AFrontierCombatVfx::SpawnShockwaveRing(
 					World,
 					Enemy->GetActorLocation() + FVector(0.0f, 0.0f, 22.0f),
@@ -396,6 +397,39 @@ void UFrontierChallengeManager::RegisterArenaKills(int32 KillsAdded)
 	}
 }
 
+FString UFrontierChallengeManager::GetActiveWeaponShortTag() const
+{
+	switch (ActiveWeaponId)
+	{
+	case EFrontierWeaponId::AWM:              return TEXT("AWM");
+	case EFrontierWeaponId::Revolver:         return TEXT("左轮");
+	case EFrontierWeaponId::Winchester:       return TEXT("连珠");
+	case EFrontierWeaponId::CoachShotgun:     return TEXT("霰弹");
+	case EFrontierWeaponId::Gatling:          return TEXT("加特林");
+	case EFrontierWeaponId::RailRifle:        return TEXT("磁轨");
+	case EFrontierWeaponId::PlungerDetonator: return TEXT("C4");
+	case EFrontierWeaponId::Knife:            return TEXT("军刀");
+	default:                                  return TEXT("武器");
+	}
+}
+
+void UFrontierChallengeManager::PushKillFeed(const FString& WeaponTag, const FString& VictimName, bool bHeadshot, bool bExplosive, bool bBoss)
+{
+	FFrontierKillFeedEntry Entry;
+	Entry.WeaponTag = WeaponTag;
+	Entry.VictimName = VictimName;
+	Entry.bHeadshot = bHeadshot;
+	Entry.bExplosive = bExplosive;
+	Entry.bBoss = bBoss;
+	Entry.AgeSec = 0.0f;
+	Entry.LifeSec = bBoss ? 5.2f : 4.2f;
+	KillFeed.Insert(Entry, 0);
+	while (KillFeed.Num() > 4)
+	{
+		KillFeed.Pop();
+	}
+}
+
 AFrontierEnemyActor* UFrontierChallengeManager::SpawnSingleEnemy(uint8 KindValue, const FVector& SpawnLoc, int32 SlotIdx)
 {
 	UWorld* World = CachedWorld.Get();
@@ -546,6 +580,7 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
 	DamagePopups.Reset();
+	KillFeed.Reset();
 
 	for (AFrontierDroneActor* Drone : Drones)
 	{
@@ -611,6 +646,7 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
 	DamagePopups.Reset();
+	KillFeed.Reset();
 
 	SpawnEnemyWave(0);
 }
@@ -650,6 +686,7 @@ void UFrontierChallengeManager::RestoreState(
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
 	DamagePopups.Reset();
+	KillFeed.Reset();
 
 	const int32 ClearedInWave = bChallengeMode ? (Cleared - WaveIndex * TargetsPerWave) : TargetsPerWave;
 	for (int32 i = 0; i < Drones.Num(); ++i)
@@ -765,6 +802,14 @@ bool UFrontierChallengeManager::TickRun(
 			DamagePopups.RemoveAtSwap(i);
 		}
 	}
+	for (int32 i = KillFeed.Num() - 1; i >= 0; --i)
+	{
+		KillFeed[i].AgeSec += DeltaSeconds;
+		if (KillFeed[i].AgeSec >= KillFeed[i].LifeSec)
+		{
+			KillFeed.RemoveAt(i);
+		}
+	}
 
 	if (TemporaryReloadRemaining > 0.0f)
 	{
@@ -853,7 +898,46 @@ bool UFrontierChallengeManager::TickRun(
 
 		if (AttackEv.bTriggered && bAllowEnemyAttacks)
 		{
-			if (AttackEv.bMelee)
+			if (AttackEv.bShockwaveSlam)
+			{
+				++BossSlamsTriggeredCount;
+				ShowCombatBanner(TEXT("铜日统领震地冲击！  ·  起跳规避！"), 2.1f, false);
+				if (AudioSynth)
+				{
+					AudioSynth->PlayCue(World, EFrontierSfxCue::Explode, bMuted);
+				}
+				if (World)
+				{
+					if (AFrontierCombatVfx::SpawnShockwaveRing(World, AttackEv.Origin, AttackEv.SlamRadiusCm, AttackEv.Color, 0.44f))
+					{
+						++VfxSpawnCount;
+					}
+				}
+				if (PlayerChar)
+				{
+					PlayerChar->TriggerCameraShake(0.85f);
+					const float PlayerDist2D = FVector::Dist2D(PlayerLocation, AttackEv.Origin);
+					const float PlayerHeightDelta = PlayerLocation.Z - AttackEv.Origin.Z;
+					// Grounded / low-altitude players inside the shockwave ring take damage & radial knockback; jumping clears it!
+					if (PlayerDist2D <= AttackEv.SlamRadiusCm && PlayerHeightDelta < 135.0f)
+					{
+						const bool bFatal = PlayerChar->ApplyArenaDamageFrom(AttackEv.Damage, AttackEv.Origin);
+						++PlayerDamageEventsCount;
+						RunDamageTaken += AttackEv.Damage;
+						const FVector KnockDir = (PlayerLocation - AttackEv.Origin).GetSafeNormal2D();
+						PlayerChar->LaunchCharacter(KnockDir * 680.0f + FVector(0.0f, 0.0f, 340.0f), true, true);
+						if (AudioSynth)
+						{
+							AudioSynth->PlayCue(World, EFrontierSfxCue::PlayerHit, bMuted);
+						}
+						if (bFatal)
+						{
+							bPlayerDiedThisTick = true;
+						}
+					}
+				}
+			}
+			else if (AttackEv.bMelee)
 			{
 				if (PlayerChar)
 				{
@@ -1586,6 +1670,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				const FVector DronePos = HitDrone->GetTargetCenterWorld();
 				HitDrone->SetDroneActive(false);
 				++DronesKilledNow;
+				PushKillFeed(GetActiveWeaponShortTag(), TEXT("发条机械鸟"), false, Spec.bIsExplosive, false);
 				if (World && AFrontierCombatVfx::SpawnImpactSpark(World, DronePos, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), 42.0f, 0.22f))
 				{
 					++VfxSpawnCount;
@@ -1638,6 +1723,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					bAnyKill = true;
 					++EnemiesKilledNow;
 					MaybeSpawnEnemyDrop(Ev.Enemy, Shooter);
+					PushKillFeed(GetActiveWeaponShortTag(), Ev.Enemy->GetEnemyDisplayName(), Ev.bHeadshot, Spec.bIsExplosive, Ev.Enemy->IsBossEnemy());
 					if (World)
 					{
 						const FLinearColor RingCol = Ev.Enemy->IsBossEnemy()

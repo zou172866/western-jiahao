@@ -363,18 +363,20 @@ void AFrontierEnemyActor::TickEnemy(
 	if (bAerial)
 	{
 		const float T = AnimTime * (0.72f + (SlotIndex % 3) * 0.16f) + static_cast<float>(SlotIndex) * 1.9f;
+		const float SwoopDip = FMath::Square(FMath::Max(0.0f, FMath::Sin(T * 0.48f))) * 75.0f;
 		const FVector Offset(
 			FMath::Cos(T * 0.85f) * 260.0f,
 			FMath::Sin(T) * 320.0f,
-			FMath::Sin(T * 1.45f) * 65.0f);
+			FMath::Sin(T * 1.45f) * 65.0f - SwoopDip);
 		CurLoc = HomeLocation + Offset;
 		SetActorLocation(CurLoc);
 
 		const FVector ToPlayer = PlayerLocation - CurLoc;
 		const float TargetYaw = ToPlayer.IsNearlyZero() ? 180.0f : ToPlayer.Rotation().Yaw;
 		const float CurYaw = FMath::FInterpTo(GetActorRotation().Yaw, TargetYaw, Dt, 4.0f);
-		const float BankRoll = FMath::Sin(T) * 10.0f;
-		SetActorRotation(FRotator(0.0f, CurYaw, BankRoll));
+		const float BankRoll = FMath::Sin(T) * 14.0f;
+		const float DivePitch = -14.0f * AttackTelegraphAlpha - (SwoopDip / 75.0f) * 10.0f;
+		SetActorRotation(FRotator(DivePitch, CurYaw, BankRoll));
 		MoveSpeedUsed = Spec.MoveSpeedCm;
 	}
 	else
@@ -476,16 +478,31 @@ void AFrontierEnemyActor::TickEnemy(
 				}
 				else if (bIsBoss)
 				{
-					OutAttack->bTriggered = true;
-					OutAttack->bMelee = false;
-					OutAttack->Origin = FireOrigin;
-					OutAttack->Direction = AimDir;
-					OutAttack->Damage = bEnraged ? 15.0f : 12.0f;
-					OutAttack->BoltSpeedCm = bEnraged ? 1320.0f : 1180.0f;
-					OutAttack->Color = bEnraged ? FLinearColor(1.0f, 0.18f, 0.06f, 1.0f) : FLinearColor(1.0f, 0.56f, 0.12f, 1.0f);
-					OutAttack->BurstCount = bEnraged ? 5 : 3;
-					OutAttack->SpreadDeg = bEnraged ? 28.0f : 16.0f;
-					AttackCooldownSec = bEnraged ? 1.75f : 2.35f;
+					if (DistToPlayer <= 440.0f)
+					{
+						OutAttack->bTriggered = true;
+						OutAttack->bMelee = false;
+						OutAttack->bShockwaveSlam = true;
+						OutAttack->SlamRadiusCm = bEnraged ? 520.0f : 450.0f;
+						OutAttack->Origin = CurLoc + FVector(0.0f, 0.0f, 18.0f);
+						OutAttack->Direction = AimDir;
+						OutAttack->Damage = bEnraged ? 24.0f : 18.0f;
+						OutAttack->Color = bEnraged ? FLinearColor(1.0f, 0.20f, 0.06f, 1.0f) : FLinearColor(1.0f, 0.62f, 0.14f, 1.0f);
+						AttackCooldownSec = bEnraged ? 2.0f : 2.55f;
+					}
+					else
+					{
+						OutAttack->bTriggered = true;
+						OutAttack->bMelee = false;
+						OutAttack->Origin = FireOrigin;
+						OutAttack->Direction = AimDir;
+						OutAttack->Damage = bEnraged ? 15.0f : 12.0f;
+						OutAttack->BoltSpeedCm = bEnraged ? 1320.0f : 1180.0f;
+						OutAttack->Color = bEnraged ? FLinearColor(1.0f, 0.18f, 0.06f, 1.0f) : FLinearColor(1.0f, 0.56f, 0.12f, 1.0f);
+						OutAttack->BurstCount = bEnraged ? 5 : 3;
+						OutAttack->SpreadDeg = bEnraged ? 28.0f : 16.0f;
+						AttackCooldownSec = bEnraged ? 1.75f : 2.35f;
+					}
 				}
 				else
 				{

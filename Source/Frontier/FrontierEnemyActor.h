@@ -41,6 +41,8 @@ struct FFrontierEnemyAttackEvent
 {
 	bool bTriggered = false;
 	bool bMelee = false;
+	bool bShockwaveSlam = false;
+	float SlamRadiusCm = 0.0f;
 	FVector Origin = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
 	float Damage = 10.0f;

@@ -12,6 +12,8 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Fonts/CompositeFont.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
@@ -2448,6 +2450,62 @@ int32 SFrontierOverlayWidget::OnPaint(
 			};
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 4, AllottedGeometry.ToPaintGeometry(), PlayerArrow, ESlateDrawEffect::None, FrontierPalette::Ivory, true, 2.2f);
 			LayerId += 5;
+
+			// 3c. Top-Right Sleek Western Tactical Kill Feed directly below Compass Radar
+			if (Mgr && Mgr->GetKillFeed().Num() > 0)
+			{
+				const float FeedTopY = RadarCenter.Y + RadarR + 14.0f;
+				const float FeedRightX = Size.X - 24.0f;
+				const float PillH = 26.0f;
+				const float PillGap = 5.0f;
+				const FSlateFontInfo FeedFont = MakeFont(11.0f, true);
+				const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+				const TArray<FFrontierKillFeedEntry>& Feed = Mgr->GetKillFeed();
+				for (int32 fi = 0; fi < Feed.Num(); ++fi)
+				{
+					const FFrontierKillFeedEntry& Entry = Feed[fi];
+					const float Remain = Entry.LifeSec - Entry.AgeSec;
+					const float Fade = FMath::Clamp(Remain / 0.85f, 0.0f, 1.0f);
+					if (Fade <= 0.02f)
+					{
+						continue;
+					}
+					const float SlideIn = FMath::SmoothStep(0.0f, 0.14f, Entry.AgeSec);
+					const float SlideOffX = (1.0f - SlideIn) * 28.0f;
+					const FString ModTag = Entry.bBoss
+						? (Entry.bHeadshot ? TEXT(" · 爆头首领") : TEXT(" · 首领"))
+						: (Entry.bHeadshot ? TEXT(" · 爆头") : (Entry.bExplosive ? TEXT(" · 爆破") : TEXT("")));
+					const FString LineText = FString::Printf(TEXT("[%s%s]  %s"), *Entry.WeaponTag, *ModTag, *Entry.VictimName);
+					const FVector2D Measured = FontMeasure->Measure(LineText, FeedFont);
+					const float PillW = FMath::Clamp(Measured.X + 24.0f, 136.0f, 300.0f);
+					const FVector2D PillPos(FeedRightX - PillW + SlideOffX, FeedTopY + static_cast<float>(fi) * (PillH + PillGap));
+					const float TextY = FMath::Max(1.0f, (PillH - Measured.Y) * 0.5f - 1.0f);
+
+					const FLinearColor AccentCol = Entry.bBoss
+						? FLinearColor(1.0f, 0.30f, 0.14f, Fade)
+						: (Entry.bHeadshot
+							? FLinearColor(1.0f, 0.82f, 0.24f, Fade)
+							: (Entry.bExplosive
+								? FLinearColor(1.0f, 0.48f, 0.12f, Fade)
+								: FLinearColor(0.84f, 0.72f, 0.54f, Fade)));
+
+					// Dark western parchment-ink background pill + left accent stripe
+					FSlateDrawElement::MakeBox(
+						OutDrawElements, LayerId,
+						AllottedGeometry.ToPaintGeometry(FVector2D(PillW, PillH), FSlateLayoutTransform(PillPos)),
+						WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.055f, 0.036f, 0.025f, 0.84f * Fade));
+					FSlateDrawElement::MakeBox(
+						OutDrawElements, LayerId + 1,
+						AllottedGeometry.ToPaintGeometry(FVector2D(3.5f, PillH), FSlateLayoutTransform(PillPos)),
+						WhiteBrush, ESlateDrawEffect::None, AccentCol);
+					FSlateDrawElement::MakeText(
+						OutDrawElements, LayerId + 2,
+						AllottedGeometry.ToPaintGeometry(FVector2D(PillW - 14.0f, PillH), FSlateLayoutTransform(PillPos + FVector2D(11.0f, TextY))),
+						LineText, FeedFont, ESlateDrawEffect::None,
+						FLinearColor(0.97f, 0.92f, 0.82f, Fade));
+				}
+				LayerId += 3;
+			}
 		}
 
 		// Center dot
@@ -2729,9 +2787,11 @@ EVisibility SFrontierOverlayWidget::GetPropPromptVisibility() const
 EVisibility SFrontierOverlayWidget::GetPropToastVisibility() const
 {
 	const AFrontierPlayerController* PC = OwnerController.Get();
-	return (PC && !PC->IsJumpShotActive() && !PC->GetPropToastText().IsEmpty())
-		? EVisibility::HitTestInvisible
-		: EVisibility::Collapsed;
+	if (!PC || PC->IsJumpShotActive() || PC->IsCombatBannerVisible() || PC->GetPropToastText().IsEmpty())
+	{
+		return EVisibility::Collapsed;
+	}
+	return EVisibility::HitTestInvisible;
 }
 
 EVisibility SFrontierOverlayWidget::GetCombatBannerVisibility() const

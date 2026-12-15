@@ -67,6 +67,17 @@ struct FFrontierDamagePopup
 	float LifeSec = 0.85f;
 };
 
+struct FFrontierKillFeedEntry
+{
+	FString WeaponTag;
+	FString VictimName;
+	bool bHeadshot = false;
+	bool bExplosive = false;
+	bool bBoss = false;
+	float AgeSec = 0.0f;
+	float LifeSec = 4.2f;
+};
+
 USTRUCT(BlueprintType)
 struct FFrontierRunSaveSummary
 {
