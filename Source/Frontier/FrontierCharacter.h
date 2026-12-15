@@ -1,0 +1,234 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "FrontierArsenal.h"
+#include "GameFramework/Character.h"
+#include "FrontierCharacter.generated.h"
+
+class UCameraComponent;
+class UPoseableMeshComponent;
+class USceneComponent;
+class USkeletalMesh;
+class USkeletalMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+UCLASS()
+class FRONTIER_API AFrontierCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AFrontierCharacter();
+
+	// Physics constants matching native/player.gd (1 m = 100 cm).
+	static constexpr float StandingHeightCm = 182.0f;
+	static constexpr float StandingHalfHeightCm = 91.0f;
+	static constexpr float CrouchedHeightCm = 124.0f;
+	static constexpr float CrouchedHalfHeightCm = 62.0f;
+	static constexpr float CapsuleRadiusCm = 42.0f;
+	static constexpr float StandingEyeHeightCm = 166.0f;
+	static constexpr float CrouchedEyeHeightCm = 116.0f;
+	static constexpr float StandingEyeOffsetZ = StandingEyeHeightCm - StandingHalfHeightCm; // +75 cm
+	static constexpr float CrouchedEyeOffsetZ = CrouchedEyeHeightCm - CrouchedHalfHeightCm; // +54 cm
+	static constexpr float WalkSpeedCm = 660.0f;
+	static constexpr float SprintSpeedCm = 891.0f;
+	static constexpr float CrouchSpeedCm = 370.0f;
+	static constexpr float JumpSpeedCm = 940.0f;
+	static constexpr float GravityScaleValue = 2.5f; // 2450 cm/s^2
+	static constexpr float StepHeightCm = 48.0f;
+	static constexpr float DefaultFovDeg = 76.0f;
+	static constexpr float ScopedFovDeg = 33.0f;
+	static constexpr float CoyoteDurationSec = 0.09f;
+	static constexpr float JumpBufferDurationSec = 0.12f;
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void ApplyMoveInput(float ForwardValue, float RightValue);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void SetSprinting(bool bInSprinting);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void SetCrouchHeld(bool bInCrouchHeld);
+
+	void SetKeyboardMovementModifiers(bool bInKeyboardSprint, bool bInKeyboardCrouch);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void TriggerJumpInput();
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void ReleaseJumpInput();
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void SnapToGroundAndReset(const FVector& ReferenceLocation, const FRotator& FacingRotation);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void ResetToStreetSpawn();
+
+	void SetGravityMultiplier(float Multiplier);
+	void SetTemporarySpeedMultiplier(float Multiplier);
+
+	// Phase 2: Plaza JumpPad launch & Grapple Anchor pull
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void ApplyJumpPadLaunch(const FVector& LaunchVelocity);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void StartGrapplePull(const FVector& TargetWorldLocation);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Movement")
+	void StopGrapplePull();
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	bool IsGrappling() const { return bGrappling; }
+
+	// Stage 2 + Phase 1 multi-weapon, V1 knife & hand gesture viewmodel control
+	void UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, bool bAiming, float ReloadRemainingSec, float ReloadTotalSec = 1.35f);
+	void TriggerWeaponRecoil();
+	void TriggerMeleeHeavySwing();
+	void ResetViewmodelState(bool bShowWeapon);
+	float GetScopeZoomAlpha() const { return ScopeZoomAlpha; }
+	float GetSniperScopeOverlayAlpha() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
+	void SetEquippedWeapon(EFrontierWeaponId InWeaponId);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
+	void SetKnifeSkin(EFrontierKnifeSkinId InSkinId);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
+	void TriggerHandGesture(EFrontierHandGesture InGesture);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
+	void CancelHandGesture();
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	EFrontierWeaponId GetEquippedWeaponId() const { return EquippedWeaponId; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	EFrontierKnifeSkinId GetKnifeSkinId() const { return EquippedKnifeSkinId; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	EFrontierHandGesture GetActiveHandGesture() const { return ActiveGesture; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	bool HasLoadedActiveWeaponMesh() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	FString GetActiveWeaponMeshName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	FString GetActiveLeftHandMeshName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	FString GetActiveRightHandMeshName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	float GetPlungerDepressAlpha() const { return PlungerDepressAlpha; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
+	bool IsGroundedOnFloor() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
+	float GetFootToGroundGapCm() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
+	float GetEyeWorldZCm() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
+	float GetCurrentWalkSpeedCm() const;
+
+	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
+
+protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Camera")
+	TObjectPtr<UCameraComponent> FirstPersonCamera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<USceneComponent> WeaponPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<UStaticMeshComponent> RifleMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<UPoseableMeshComponent> PlungerMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<USceneComponent> KnifePivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<UStaticMeshComponent> KnifeMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<UStaticMeshComponent> C4HoldMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<USkeletalMeshComponent> LeftHandMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<USkeletalMeshComponent> RightHandMesh;
+
+private:
+	void EnsureArsenalAssetsLoaded();
+	void ApplyLoadoutVisuals();
+	void ApplyHandMeshes(EFrontierLeftHandPose LeftPose, EFrontierRightHandPose RightPose);
+	void UpdateMovementSpeed();
+	bool TraceFloorBelow(const FVector& Origin, float TraceDownCm, float& OutFloorZ) const;
+
+	UPROPERTY(Transient)
+	TMap<EFrontierWeaponId, TObjectPtr<UStaticMesh>> FirearmStaticMeshes;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> PlungerSkeletalMesh;
+
+	UPROPERTY(Transient)
+	TMap<EFrontierKnifeSkinId, TObjectPtr<UStaticMesh>> KnifeStaticMeshes;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> DynamiteC4StaticMesh;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USkeletalMesh>> CachedLeftHandMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USkeletalMesh>> CachedRightHandMeshes;
+
+	bool bArsenalAssetsLoaded = false;
+	EFrontierWeaponId EquippedWeaponId = EFrontierWeaponId::AWM;
+	EFrontierKnifeSkinId EquippedKnifeSkinId = EFrontierKnifeSkinId::Butterfly;
+	EFrontierHandGesture ActiveGesture = EFrontierHandGesture::None;
+	float GestureElapsed = 0.0f;
+	float GestureDuration = 0.0f;
+	float SwitchDrawRemaining = 0.0f;
+	float MeleeSwingAlpha = 0.0f;
+	bool bMeleeHeavySwing = false;
+	float PlungerDepressAlpha = 0.0f;
+	bool bCapturedPlungerBaseHandle = false;
+	FTransform BasePlungerHandleTransform = FTransform::Identity;
+
+	FVector CachedSpawnReference = FVector(-1750.0f, 0.0f, 163.0f);
+	FRotator CachedSpawnRotation = FRotator::ZeroRotator;
+	bool bHasCachedSpawn = false;
+
+	bool bSprintHeld = false;
+	bool bCrouchHeld = false;
+	bool bKeyboardSprintHeld = false;
+	bool bKeyboardCrouchHeld = false;
+	float CoyoteTimeRemaining = 0.0f;
+	float JumpBufferRemaining = 0.0f;
+	float CurrentCameraOffsetZ = StandingEyeOffsetZ;
+	float TemporarySpeedMultiplier = 1.0f;
+	bool bGrappling = false;
+	FVector GrappleTargetWorld = FVector::ZeroVector;
+	float GrappleRemainingSec = 0.0f;
+
+	// Viewmodel sway, ADS zoom, and recoil matching native/view.gd
+	float ScopeZoomAlpha = 0.0f;
+	float RecoilKick = 0.0f;
+	float GaitPhase = 0.0f;
+	float GaitWeight = 0.0f;
+};

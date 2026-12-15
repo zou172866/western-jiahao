@@ -1,0 +1,1015 @@
+#include "FrontierChallengeManager.h"
+#include "Frontier.h"
+#include "FrontierAudio.h"
+#include "FrontierCharacter.h"
+#include "FrontierDroneActor.h"
+#include "FrontierEnemyActor.h"
+
+#include "Camera/CameraComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+
+void UFrontierChallengeManager::Initialize(UWorld* World, UFrontierAudioSynth* InAudio)
+{
+	CachedWorld = World;
+	AudioSynth = InAudio;
+	EnsureDronesSpawned();
+}
+
+void UFrontierChallengeManager::EnsureDronesSpawned()
+{
+	UWorld* World = CachedWorld.Get();
+	if (!World)
+	{
+		return;
+	}
+
+	if (Drones.Num() == TargetsPerWave)
+	{
+		bool bAllValid = true;
+		for (const TObjectPtr<AFrontierDroneActor>& D : Drones)
+		{
+			if (!IsValid(D))
+			{
+				bAllValid = false;
+				break;
+			}
+		}
+		if (bAllValid)
+		{
+			return;
+		}
+	}
+
+	Drones.Reset();
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	for (int32 i = 0; i < TargetsPerWave; ++i)
+	{
+		AFrontierDroneActor* Drone = World->SpawnActor<AFrontierDroneActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (Drone)
+		{
+			Drone->SetDroneActive(false);
+			Drones.Add(Drone);
+		}
+	}
+}
+
+void UFrontierChallengeManager::ClearAllEnemies()
+{
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy))
+		{
+			Enemy->Destroy();
+		}
+	}
+	Enemies.Reset();
+}
+
+void UFrontierChallengeManager::SetEnemiesHidden(bool bHide)
+{
+	bEnemiesHiddenForAtlas = bHide;
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy) && Enemy->IsEnemyActive())
+		{
+			Enemy->SetActorHiddenInGame(bHide);
+		}
+	}
+}
+
+AFrontierEnemyActor* UFrontierChallengeManager::SpawnSingleEnemy(uint8 KindValue, const FVector& SpawnLoc, int32 SlotIdx)
+{
+	UWorld* World = CachedWorld.Get();
+	if (!World)
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AFrontierEnemyActor* Enemy = World->SpawnActor<AFrontierEnemyActor>(SpawnLoc, FRotator(0.0f, 180.0f, 0.0f), Params);
+	if (Enemy)
+	{
+		Enemy->InitializeEnemy(static_cast<EFrontierEnemyKind>(KindValue), SpawnLoc, SlotIdx);
+		if (bEnemiesHiddenForAtlas)
+		{
+			Enemy->SetActorHiddenInGame(true);
+		}
+		Enemies.Add(Enemy);
+	}
+	return Enemy;
+}
+
+void UFrontierChallengeManager::SpawnEnemyWave(int32 InWaveIndex)
+{
+	ClearAllEnemies();
+
+	struct FWaveSpawnEntry
+	{
+		EFrontierEnemyKind Kind;
+		FVector Location;
+	};
+
+	TArray<FWaveSpawnEntry> Spawns;
+	if (InWaveIndex == 0)
+	{
+		// Wave 1 (4 enemies): V2 16-bone Goblin x2 + Raider + Trooper
+		Spawns.Add({ EFrontierEnemyKind::Goblin,  FVector( 340.0f, -460.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Goblin,  FVector( 560.0f,  420.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Raider,  FVector( 920.0f, -240.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Trooper, FVector(1040.0f,  260.0f, 30.0f) });
+	}
+	else if (InWaveIndex == 1)
+	{
+		// Wave 2 (5 enemies): V2 16-bone Loader + Stalker + Weaver + Aerial Archon + Pulsar
+		Spawns.Add({ EFrontierEnemyKind::Loader,  FVector( 780.0f,    0.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Stalker, FVector( 420.0f, -540.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Weaver,  FVector( 680.0f,  520.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Archon,  FVector( 520.0f, -380.0f, 430.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Pulsar,  FVector( 860.0f,  360.0f, 460.0f) });
+	}
+	else if (InWaveIndex == 2)
+	{
+		// Wave 3 (6 enemies): Reaper + Bastion + Juggernaut + Prism + Tesseract + Leviathan
+		Spawns.Add({ EFrontierEnemyKind::Reaper,     FVector( 380.0f, -520.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Bastion,    FVector( 840.0f, -260.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Juggernaut, FVector( 880.0f,  300.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Prism,      FVector( 540.0f,  520.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Tesseract,  FVector( 480.0f,    0.0f, 390.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Leviathan,  FVector( 960.0f, -120.0f, 520.0f) });
+	}
+	else
+	{
+		// Wave 4 (3 enemies): Final Boss + Escort Goblin & Loader
+		Spawns.Add({ EFrontierEnemyKind::Boss,   FVector( 860.0f,    0.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Goblin, FVector( 440.0f, -440.0f, 30.0f) });
+		Spawns.Add({ EFrontierEnemyKind::Loader, FVector( 620.0f,  460.0f, 30.0f) });
+	}
+
+	for (int32 i = 0; i < Spawns.Num(); ++i)
+	{
+		SpawnSingleEnemy(static_cast<uint8>(Spawns[i].Kind), Spawns[i].Location, i);
+	}
+	UE_LOG(LogFrontier, Log, TEXT("Spawned Enemy Wave %d/%d (%d enemies)"), InWaveIndex + 1, EnemyWaveTotalWaves, Spawns.Num());
+}
+
+void UFrontierChallengeManager::SpawnShrineEncounter(bool bMountainBoss)
+{
+	ClearAllEnemies();
+	if (bMountainBoss)
+	{
+		SpawnSingleEnemy(static_cast<uint8>(EFrontierEnemyKind::Boss),   FVector(620.0f,  260.0f, 30.0f), 0);
+		SpawnSingleEnemy(static_cast<uint8>(EFrontierEnemyKind::Loader), FVector(420.0f, -260.0f, 30.0f), 1);
+		UE_LOG(LogFrontier, Log, TEXT("Mountain Shrine summoned Boss + Loader in Saint City Plaza"));
+	}
+	else
+	{
+		SpawnSingleEnemy(static_cast<uint8>(EFrontierEnemyKind::Goblin),  FVector(360.0f, -340.0f, 30.0f), 0);
+		SpawnSingleEnemy(static_cast<uint8>(EFrontierEnemyKind::Raider),  FVector(580.0f,  120.0f, 30.0f), 1);
+		SpawnSingleEnemy(static_cast<uint8>(EFrontierEnemyKind::Trooper), FVector(520.0f,  440.0f, 30.0f), 2);
+		UE_LOG(LogFrontier, Log, TEXT("Blood Shrine summoned Goblin + Raider + Trooper in Saint City Plaza"));
+	}
+}
+
+void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
+{
+	EnsureDronesSpawned();
+	ClearAllEnemies();
+
+	ChallengeTrack = EFrontierChallengeTrack::ClockworkBirds;
+	bChallengeMode = bInChallengeMode;
+	ElapsedSec = 0.0f;
+	Cleared = 0;
+	Attempts = 0;
+	LastShotHeadshots = 0;
+	WeaponMagazines.Reset();
+	for (int32 i = 0; i < FrontierArsenal::FirearmCount; ++i)
+	{
+		const EFrontierWeaponId WId = static_cast<EFrontierWeaponId>(i);
+		WeaponMagazines.Add(WId, FrontierArsenal::GetWeaponSpec(WId).MagazineSize);
+	}
+	const FFrontierWeaponSpec& ActiveSpec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	Magazine = ActiveSpec.bIsMelee ? 0 : WeaponMagazines.FindRef(ActiveWeaponId);
+	WaveIndex = 0;
+	WaveDelayRemaining = 0.0f;
+	CooldownRemaining = 0.0f;
+	ReloadRemaining = 0.0f;
+	ActiveReloadTotal = FMath::Max(0.25f, ActiveSpec.ReloadDurationSec);
+	TemporaryReloadScale = 1.0f;
+	TemporaryReloadRemaining = 0.0f;
+	FlashRemaining = 0.0f;
+	HitMarkerRemaining = 0.0f;
+
+	for (AFrontierDroneActor* Drone : Drones)
+	{
+		if (IsValid(Drone))
+		{
+			Drone->SetDroneActive(bChallengeMode);
+		}
+	}
+	UpdateAllDronePoses();
+}
+
+void UFrontierChallengeManager::StartEnemyWaveRun()
+{
+	EnsureDronesSpawned();
+	for (AFrontierDroneActor* Drone : Drones)
+	{
+		if (IsValid(Drone))
+		{
+			Drone->SetDroneActive(false);
+		}
+	}
+
+	ChallengeTrack = EFrontierChallengeTrack::EnemyWaves;
+	bChallengeMode = true;
+	ElapsedSec = 0.0f;
+	Cleared = 0;
+	Attempts = 0;
+	LastShotHeadshots = 0;
+	WeaponMagazines.Reset();
+	for (int32 i = 0; i < FrontierArsenal::FirearmCount; ++i)
+	{
+		const EFrontierWeaponId WId = static_cast<EFrontierWeaponId>(i);
+		WeaponMagazines.Add(WId, FrontierArsenal::GetWeaponSpec(WId).MagazineSize);
+	}
+	const FFrontierWeaponSpec& ActiveSpec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	Magazine = ActiveSpec.bIsMelee ? 0 : WeaponMagazines.FindRef(ActiveWeaponId);
+	WaveIndex = 0;
+	WaveDelayRemaining = 0.0f;
+	CooldownRemaining = 0.0f;
+	ReloadRemaining = 0.0f;
+	ActiveReloadTotal = FMath::Max(0.25f, ActiveSpec.ReloadDurationSec);
+	TemporaryReloadScale = 1.0f;
+	TemporaryReloadRemaining = 0.0f;
+	FlashRemaining = 0.0f;
+	HitMarkerRemaining = 0.0f;
+
+	SpawnEnemyWave(0);
+}
+
+void UFrontierChallengeManager::RestoreState(
+	bool bInChallengeMode,
+	int32 InWave,
+	int32 InCleared,
+	int32 InAttempts,
+	int32 InMagazine,
+	float InElapsed)
+{
+	EnsureDronesSpawned();
+
+	bChallengeMode = bInChallengeMode;
+	WaveIndex = FMath::Clamp(InWave, 0, 2);
+	Cleared = FMath::Clamp(InCleared, 0, TotalTargets);
+	Attempts = FMath::Max(0, InAttempts);
+	const int32 ActiveCap = FMath::Max(1, GetMaxMagazine());
+	Magazine = FMath::Clamp(InMagazine, 0, ActiveCap);
+	WeaponMagazines.Add(ActiveWeaponId, Magazine);
+	ElapsedSec = FMath::Clamp(InElapsed, 0.0f, TimeLimitSec);
+	WaveDelayRemaining = 0.0f;
+	CooldownRemaining = 0.0f;
+	ReloadRemaining = 0.0f;
+	FlashRemaining = 0.0f;
+	HitMarkerRemaining = 0.0f;
+
+	const int32 ClearedInWave = bChallengeMode ? (Cleared - WaveIndex * TargetsPerWave) : TargetsPerWave;
+	for (int32 i = 0; i < Drones.Num(); ++i)
+	{
+		if (IsValid(Drones[i]))
+		{
+			Drones[i]->SetDroneActive(bChallengeMode && (i >= ClearedInWave) && Cleared < TotalTargets);
+		}
+	}
+	UpdateAllDronePoses();
+}
+
+void UFrontierChallengeManager::UpdateAllDronePoses()
+{
+	for (int32 i = 0; i < Drones.Num(); ++i)
+	{
+		if (IsValid(Drones[i]))
+		{
+			Drones[i]->UpdateFlightPose(ElapsedSec, WaveIndex, i);
+		}
+	}
+}
+
+void UFrontierChallengeManager::SetActiveWeapon(EFrontierWeaponId InWeaponId)
+{
+	if (ActiveWeaponId == InWeaponId)
+	{
+		return;
+	}
+	const FFrontierWeaponSpec& OldSpec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	if (!OldSpec.bIsMelee)
+	{
+		WeaponMagazines.Add(ActiveWeaponId, Magazine);
+	}
+
+	ActiveWeaponId = InWeaponId;
+	ReloadRemaining = 0.0f;
+	CooldownRemaining = FMath::Max(CooldownRemaining, 0.14f);
+
+	const FFrontierWeaponSpec& NewSpec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	ActiveReloadTotal = FMath::Max(0.25f, NewSpec.ReloadDurationSec * TemporaryReloadScale);
+	if (NewSpec.bIsMelee)
+	{
+		Magazine = 0;
+	}
+	else
+	{
+		int32* Stored = WeaponMagazines.Find(ActiveWeaponId);
+		Magazine = Stored ? FMath::Clamp(*Stored, 0, NewSpec.MagazineSize) : NewSpec.MagazineSize;
+		WeaponMagazines.Add(ActiveWeaponId, Magazine);
+	}
+}
+
+int32 UFrontierChallengeManager::GetMaxMagazine() const
+{
+	return FrontierArsenal::GetWeaponSpec(ActiveWeaponId).MagazineSize;
+}
+
+float UFrontierChallengeManager::GetActiveReloadDuration() const
+{
+	return FMath::Max(0.25f, ActiveReloadTotal);
+}
+
+void UFrontierChallengeManager::RefillCurrentMagazine()
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	ReloadRemaining = 0.0f;
+	if (!Spec.bIsMelee)
+	{
+		Magazine = Spec.MagazineSize;
+		WeaponMagazines.Add(ActiveWeaponId, Magazine);
+	}
+}
+
+void UFrontierChallengeManager::SetTemporaryReloadScale(float InScale, float DurationSec)
+{
+	TemporaryReloadScale = FMath::Clamp(InScale, 0.35f, 1.0f);
+	TemporaryReloadRemaining = FMath::Max(0.0f, DurationSec);
+}
+
+bool UFrontierChallengeManager::TickRun(float DeltaSeconds, bool bMuted, const FVector& PlayerLocation)
+{
+	CooldownRemaining = FMath::Max(0.0f, CooldownRemaining - DeltaSeconds);
+	FlashRemaining = FMath::Max(0.0f, FlashRemaining - DeltaSeconds);
+	HitMarkerRemaining = FMath::Max(0.0f, HitMarkerRemaining - DeltaSeconds);
+
+	if (TemporaryReloadRemaining > 0.0f)
+	{
+		TemporaryReloadRemaining = FMath::Max(0.0f, TemporaryReloadRemaining - DeltaSeconds);
+		if (TemporaryReloadRemaining <= 0.0f)
+		{
+			TemporaryReloadScale = 1.0f;
+		}
+	}
+
+	if (ReloadRemaining > 0.0f)
+	{
+		ReloadRemaining = FMath::Max(0.0f, ReloadRemaining - DeltaSeconds);
+		if (ReloadRemaining <= 0.0f)
+		{
+			const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+			Magazine = Spec.MagazineSize;
+			WeaponMagazines.Add(ActiveWeaponId, Magazine);
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Load, bMuted);
+			}
+		}
+	}
+
+	// Tick any active plaza enemies (both EnemyWaves Challenge and Roam Shrine encounters)
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy) && Enemy->IsEnemyActive())
+		{
+			Enemy->TickEnemy(DeltaSeconds, PlayerLocation);
+		}
+	}
+
+	if (!bChallengeMode)
+	{
+		return false;
+	}
+
+	ElapsedSec += DeltaSeconds;
+
+	if (WaveDelayRemaining > 0.0f)
+	{
+		WaveDelayRemaining = FMath::Max(0.0f, WaveDelayRemaining - DeltaSeconds);
+		if (WaveDelayRemaining <= 0.0f)
+		{
+			if (IsEnemyWaveTrack())
+			{
+				WaveIndex = FMath::Min(EnemyWaveTotalWaves - 1, WaveIndex + 1);
+				SpawnEnemyWave(WaveIndex);
+			}
+			else
+			{
+				WaveIndex = FMath::Min(2, WaveIndex + 1);
+				for (AFrontierDroneActor* Drone : Drones)
+				{
+					if (IsValid(Drone))
+					{
+						Drone->SetDroneActive(true);
+					}
+				}
+			}
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::NextWave, bMuted);
+			}
+		}
+	}
+
+	if (!IsEnemyWaveTrack())
+	{
+		UpdateAllDronePoses();
+	}
+
+	const float ActiveLimit = GetActiveTimeLimitSec();
+	const int32 ActiveGoal = GetTotalTargets();
+	if (ElapsedSec >= ActiveLimit || Cleared >= ActiveGoal)
+	{
+		ElapsedSec = FMath::Min(ElapsedSec, ActiveLimit);
+		return true;
+	}
+
+	return false;
+}
+
+bool UFrontierChallengeManager::TryReload(bool bMuted)
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	if (Spec.bIsMelee || Spec.MagazineSize <= 0)
+	{
+		return false;
+	}
+	if (Magazine < Spec.MagazineSize && ReloadRemaining <= 0.0f)
+	{
+		ActiveReloadTotal = FMath::Max(0.25f, Spec.ReloadDurationSec * TemporaryReloadScale);
+		ReloadRemaining = ActiveReloadTotal;
+		if (AudioSynth)
+		{
+			AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Load, bMuted);
+		}
+		return true;
+	}
+	return false;
+}
+
+bool UFrontierChallengeManager::HasClearPath(const FVector& Eye, const FVector& Target, const AActor* IgnoreActor) const
+{
+	UWorld* World = CachedWorld.Get();
+	if (!World)
+	{
+		return true;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FrontierShotLOS), true);
+	if (IgnoreActor)
+	{
+		Params.AddIgnoredActor(IgnoreActor);
+	}
+	FHitResult Hit;
+	return !World->LineTraceSingleByChannel(Hit, Eye, Target, ECC_WorldStatic, Params);
+}
+
+bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted)
+{
+	OutJustCompleted = false;
+	if (!Shooter || CooldownRemaining > 0.0f || ReloadRemaining > 0.0f || WaveDelayRemaining > 0.0f)
+	{
+		return false;
+	}
+
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	if (!Spec.bIsMelee)
+	{
+		if (Magazine <= 0)
+		{
+			TryReload(bMuted);
+			return false;
+		}
+		Magazine -= 1;
+		WeaponMagazines.Add(ActiveWeaponId, Magazine);
+	}
+
+	Attempts += 1;
+	CooldownRemaining = Spec.ShotCooldownSec;
+	FlashRemaining = Spec.bIsExplosive ? 0.18f : (Spec.bIsMelee ? 0.08f : 0.11f);
+
+	if (AudioSynth)
+	{
+		const EFrontierSfxCue Cue = Spec.bIsMelee
+			? EFrontierSfxCue::Slash
+			: (Spec.bIsExplosive ? EFrontierSfxCue::Explode : EFrontierSfxCue::Shot);
+		AudioSynth->PlayCue(CachedWorld.Get(), Cue, bMuted);
+	}
+
+	UCameraComponent* Cam = Shooter->GetFirstPersonCamera();
+	if (!Cam)
+	{
+		return true;
+	}
+
+	const FVector Eye = Cam->GetComponentLocation();
+	const AController* Ctrl = Shooter->GetController();
+	const FVector AimDir = Ctrl ? Ctrl->GetControlRotation().Vector().GetSafeNormal() : Cam->GetForwardVector().GetSafeNormal();
+
+	LastShotHeadshots = 0;
+	TArray<AFrontierDroneActor*> HitDrones;
+	struct FEnemyHitEvent
+	{
+		AFrontierEnemyActor* Enemy = nullptr;
+		float Damage = 0.0f;
+		bool bHeadshot = false;
+	};
+	TArray<FEnemyHitEvent> EnemyHits;
+
+	auto RecordEnemyHit = [&](AFrontierEnemyActor* Enemy, float Dmg, bool bHead)
+	{
+		for (FEnemyHitEvent& Ev : EnemyHits)
+		{
+			if (Ev.Enemy == Enemy)
+			{
+				Ev.Damage += Dmg;
+				Ev.bHeadshot = Ev.bHeadshot || bHead;
+				return;
+			}
+		}
+		EnemyHits.Add({ Enemy, Dmg, bHead });
+	};
+
+	if (Spec.bIsMelee)
+	{
+		for (AFrontierDroneActor* Drone : Drones)
+		{
+			if (!IsValid(Drone) || !Drone->IsDroneActive())
+			{
+				continue;
+			}
+			const FVector Diff = Drone->GetTargetCenterWorld() - Eye;
+			const float Dist = Diff.Size();
+			if (Dist <= Spec.MaxRangeCm && (Dist <= 180.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.55f))
+			{
+				HitDrones.AddUnique(Drone);
+			}
+		}
+		for (AFrontierEnemyActor* Enemy : Enemies)
+		{
+			if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+			{
+				continue;
+			}
+			const FVector Diff = Enemy->GetBodyTargetWorld() - Eye;
+			const float Dist = Diff.Size();
+			if (Dist <= Spec.MaxRangeCm + Enemy->GetBodyHitRadiusCm() && (Dist <= 220.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.45f))
+			{
+				RecordEnemyHit(Enemy, Spec.Damage, false);
+			}
+		}
+	}
+	else if (Spec.bIsExplosive)
+	{
+		// Plunger Detonator C4 blast: detonate at aimed world surface OR airburst near aimed drone/enemy along ray
+		FVector BlastCenter = Eye + AimDir * FMath::Min(Spec.MaxRangeCm, 2600.0f);
+		if (UWorld* World = CachedWorld.Get())
+		{
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(FrontierC4Trace), true, Shooter);
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Eye, Eye + AimDir * Spec.MaxRangeCm, ECC_WorldStatic, Params) && Hit.bBlockingHit)
+			{
+				BlastCenter = Hit.ImpactPoint;
+			}
+		}
+		float NearestRayTarget = Spec.MaxRangeCm;
+		for (AFrontierDroneActor* Drone : Drones)
+		{
+			if (!IsValid(Drone) || !Drone->IsDroneActive())
+			{
+				continue;
+			}
+			const FVector Center = Drone->GetTargetCenterWorld();
+			const FVector Diff = Center - Eye;
+			const float Along = FVector::DotProduct(Diff, AimDir);
+			if (Along > 0.0f && Along < NearestRayTarget)
+			{
+				const FVector Perp = Diff - Along * AimDir;
+				if (Perp.Size() < Spec.BlastRadiusCm * 0.65f && HasClearPath(Eye, Center, Shooter))
+				{
+					NearestRayTarget = Along;
+					BlastCenter = Center;
+				}
+			}
+		}
+		for (AFrontierEnemyActor* Enemy : Enemies)
+		{
+			if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+			{
+				continue;
+			}
+			const FVector Center = Enemy->GetBodyTargetWorld();
+			const FVector Diff = Center - Eye;
+			const float Along = FVector::DotProduct(Diff, AimDir);
+			if (Along > 0.0f && Along < NearestRayTarget)
+			{
+				const FVector Perp = Diff - Along * AimDir;
+				if (Perp.Size() < Spec.BlastRadiusCm * 0.65f && HasClearPath(Eye, Center, Shooter))
+				{
+					NearestRayTarget = Along;
+					BlastCenter = Center;
+				}
+			}
+		}
+		for (AFrontierDroneActor* Drone : Drones)
+		{
+			if (!IsValid(Drone) || !Drone->IsDroneActive())
+			{
+				continue;
+			}
+			const FVector Center = Drone->GetTargetCenterWorld();
+			if (FVector::Dist(Center, BlastCenter) <= Spec.BlastRadiusCm && HasClearPath(Eye, Center, Shooter))
+			{
+				HitDrones.AddUnique(Drone);
+			}
+		}
+		for (AFrontierEnemyActor* Enemy : Enemies)
+		{
+			if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+			{
+				continue;
+			}
+			const FVector Center = Enemy->GetBodyTargetWorld();
+			if (FVector::Dist(Center, BlastCenter) <= Spec.BlastRadiusCm + Enemy->GetBodyHitRadiusCm())
+			{
+				RecordEnemyHit(Enemy, Spec.Damage, false);
+			}
+		}
+	}
+	else
+	{
+		// Standard firearm hitscan (supports multi-pellet shotgun, piercing RailRifle, and Enemy Head/Body hit detection)
+		const int32 Pellets = FMath::Max(1, Spec.PelletCount);
+		const FVector RightAxis = FVector::CrossProduct(FVector::UpVector, AimDir).GetSafeNormal();
+		const FVector UpAxis = FVector::CrossProduct(AimDir, RightAxis).GetSafeNormal();
+		FRandomStream SpreadRng(++ShotSeed);
+
+		for (int32 p = 0; p < Pellets; ++p)
+		{
+			FVector RayDir = AimDir;
+			if (Spec.SpreadDeg > SMALL_NUMBER && !(Pellets > 1 && p == 0))
+			{
+				const float MaxRad = FMath::DegreesToRadians(Spec.SpreadDeg);
+				float YawRad = 0.0f;
+				float PitchRad = 0.0f;
+				if (Pellets > 1)
+				{
+					const float Angle = (2.0f * PI * static_cast<float>(p - 1)) / static_cast<float>(Pellets - 1);
+					const float Radius = MaxRad * 0.72f;
+					YawRad = FMath::Cos(Angle) * Radius;
+					PitchRad = FMath::Sin(Angle) * Radius;
+				}
+				else
+				{
+					YawRad = SpreadRng.FRandRange(-MaxRad, MaxRad);
+					PitchRad = SpreadRng.FRandRange(-MaxRad, MaxRad);
+				}
+				RayDir = (AimDir + RightAxis * YawRad + UpAxis * PitchRad).GetSafeNormal();
+			}
+
+			const bool bPiercing = (ActiveWeaponId == EFrontierWeaponId::RailRifle);
+			float NearestDist = Spec.MaxRangeCm;
+			AFrontierDroneActor* BestDrone = nullptr;
+			AFrontierEnemyActor* BestEnemy = nullptr;
+			bool bBestEnemyHeadshot = false;
+
+			for (AFrontierDroneActor* Drone : Drones)
+			{
+				if (!IsValid(Drone) || !Drone->IsDroneActive() || HitDrones.Contains(Drone))
+				{
+					continue;
+				}
+				const FVector Center = Drone->GetTargetCenterWorld();
+				const FVector Diff = Center - Eye;
+				const float Along = FVector::DotProduct(Diff, RayDir);
+				if (Along <= 0.0f || (!bPiercing && Along >= NearestDist) || Along >= Spec.MaxRangeCm)
+				{
+					continue;
+				}
+				const FVector Perp = Diff - Along * RayDir;
+				if (Perp.SizeSquared() < HitRadiusCm * HitRadiusCm && HasClearPath(Eye, Center, Shooter))
+				{
+					if (bPiercing)
+					{
+						HitDrones.AddUnique(Drone);
+					}
+					else
+					{
+						NearestDist = Along;
+						BestDrone = Drone;
+						BestEnemy = nullptr;
+					}
+				}
+			}
+
+			for (AFrontierEnemyActor* Enemy : Enemies)
+			{
+				if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+				{
+					continue;
+				}
+				const FVector HeadPos = Enemy->GetHeadTargetWorld();
+				const FVector HeadDiff = HeadPos - Eye;
+				const float HeadAlong = FVector::DotProduct(HeadDiff, RayDir);
+				const float HeadR = Enemy->GetHeadHitRadiusCm();
+				bool bHitThis = false;
+				bool bHeadHit = false;
+				float HitAlong = Spec.MaxRangeCm;
+
+				if (HeadAlong > 0.0f && HeadAlong < Spec.MaxRangeCm)
+				{
+					const FVector HeadPerp = HeadDiff - HeadAlong * RayDir;
+					if (HeadPerp.SizeSquared() <= HeadR * HeadR && HasClearPath(Eye, HeadPos, Shooter))
+					{
+						bHitThis = true;
+						bHeadHit = true;
+						HitAlong = HeadAlong;
+					}
+				}
+
+				if (!bHitThis)
+				{
+					const FVector BodyPos = Enemy->GetBodyTargetWorld();
+					const FVector BodyDiff = BodyPos - Eye;
+					const float BodyAlong = FVector::DotProduct(BodyDiff, RayDir);
+					const float BodyR = Enemy->GetBodyHitRadiusCm();
+					if (BodyAlong > 0.0f && BodyAlong < Spec.MaxRangeCm)
+					{
+						const FVector ClosestPt = Eye + RayDir * BodyAlong;
+						const float DistXY = FVector::Dist2D(ClosestPt, BodyPos);
+						const float HalfBodyH = FMath::Max(BodyR, AFrontierEnemyActor::GetEnemySpec(Enemy->GetEnemyKind()).BodyHeightCm * 0.52f);
+						if (DistXY <= BodyR && FMath::Abs(ClosestPt.Z - BodyPos.Z) <= HalfBodyH && HasClearPath(Eye, BodyPos, Shooter))
+						{
+							bHitThis = true;
+							bHeadHit = false;
+							HitAlong = BodyAlong;
+						}
+					}
+				}
+
+				if (bHitThis && (bPiercing || HitAlong < NearestDist))
+				{
+					if (bPiercing)
+					{
+						RecordEnemyHit(Enemy, Spec.Damage, bHeadHit);
+					}
+					else
+					{
+						NearestDist = HitAlong;
+						BestEnemy = Enemy;
+						bBestEnemyHeadshot = bHeadHit;
+						BestDrone = nullptr;
+					}
+				}
+			}
+
+			if (BestDrone)
+			{
+				HitDrones.AddUnique(BestDrone);
+			}
+			else if (BestEnemy)
+			{
+				RecordEnemyHit(BestEnemy, Spec.Damage, bBestEnemyHeadshot);
+			}
+		}
+	}
+
+	bool bAnyHit = false;
+	const int32 Goal = GetTotalTargets();
+
+	if (HitDrones.Num() > 0)
+	{
+		bAnyHit = true;
+		for (AFrontierDroneActor* HitDrone : HitDrones)
+		{
+			if (IsValid(HitDrone) && HitDrone->IsDroneActive())
+			{
+				HitDrone->SetDroneActive(false);
+				if (!IsEnemyWaveTrack())
+				{
+					Cleared = FMath::Min(Goal, Cleared + 1);
+				}
+			}
+		}
+		if (!IsEnemyWaveTrack())
+		{
+			if (Cleared >= Goal)
+			{
+				OutJustCompleted = true;
+			}
+			else if (!GetFirstActiveDrone())
+			{
+				WaveDelayRemaining = WaveDelaySec;
+			}
+		}
+	}
+
+	if (EnemyHits.Num() > 0)
+	{
+		bAnyHit = true;
+		for (const FEnemyHitEvent& Ev : EnemyHits)
+		{
+			if (IsValid(Ev.Enemy) && Ev.Enemy->IsEnemyAlive())
+			{
+				if (Ev.bHeadshot)
+				{
+					LastShotHeadshots += 1;
+				}
+				const bool bKilled = Ev.Enemy->ApplyDamage(Ev.Damage, Ev.bHeadshot);
+				if (bKilled && bChallengeMode && IsEnemyWaveTrack())
+				{
+					Cleared = FMath::Min(Goal, Cleared + 1);
+				}
+			}
+		}
+		if (bChallengeMode && IsEnemyWaveTrack())
+		{
+			if (Cleared >= Goal)
+			{
+				OutJustCompleted = true;
+			}
+			else if (!GetFirstAliveEnemy() && WaveIndex < EnemyWaveTotalWaves - 1)
+			{
+				WaveDelayRemaining = WaveDelaySec;
+			}
+		}
+	}
+
+	if (bAnyHit)
+	{
+		HitMarkerRemaining = 0.22f;
+		if (AudioSynth)
+		{
+			AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Hit, bMuted);
+		}
+	}
+
+	if (!Spec.bIsMelee && Magazine <= 0 && (!bChallengeMode || Cleared < Goal))
+	{
+		TryReload(bMuted);
+	}
+
+	return true;
+}
+
+void UFrontierChallengeManager::CollectScreenMarkers(
+	APlayerController* PC,
+	AFrontierCharacter* Shooter,
+	TArray<FFrontierDroneScreenMarker>& OutMarkers) const
+{
+	OutMarkers.Reset();
+	if (!PC || !Shooter)
+	{
+		return;
+	}
+
+	UCameraComponent* Cam = Shooter->GetFirstPersonCamera();
+	if (!Cam)
+	{
+		return;
+	}
+	const FVector Eye = Cam->GetComponentLocation();
+	const FVector Forward = Cam->GetForwardVector();
+
+	if (bChallengeMode && !IsEnemyWaveTrack())
+	{
+		for (AFrontierDroneActor* Drone : Drones)
+		{
+			if (!IsValid(Drone) || !Drone->IsDroneActive())
+			{
+				continue;
+			}
+			const FVector TargetWorld = Drone->GetTargetCenterWorld();
+			if (FVector::DotProduct(TargetWorld - Eye, Forward) <= 0.0f)
+			{
+				continue;
+			}
+			if (!HasClearPath(Eye, TargetWorld, Shooter))
+			{
+				continue;
+			}
+			FVector2D ScreenPos;
+			if (PC->ProjectWorldLocationToScreen(TargetWorld + FVector(0.0f, 0.0f, 68.0f), ScreenPos, true))
+			{
+				FFrontierDroneScreenMarker Marker;
+				Marker.ScreenPos = ScreenPos;
+				Marker.bVisible = true;
+				Marker.bIsEnemy = false;
+				OutMarkers.Add(Marker);
+			}
+		}
+	}
+
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (!IsValid(Enemy) || !Enemy->IsEnemyAlive() || Enemy->IsHidden())
+		{
+			continue;
+		}
+		const FVector Anchor = Enemy->GetMarkerAnchorWorld();
+		if (FVector::DotProduct(Anchor - Eye, Forward) <= 0.0f)
+		{
+			continue;
+		}
+		FVector2D ScreenPos;
+		if (PC->ProjectWorldLocationToScreen(Anchor, ScreenPos, true))
+		{
+			FFrontierDroneScreenMarker Marker;
+			Marker.ScreenPos = ScreenPos;
+			Marker.bVisible = true;
+			Marker.bIsEnemy = true;
+			Marker.bIsBoss = Enemy->IsBossEnemy();
+			Marker.HealthFraction = Enemy->GetHealthFraction();
+			OutMarkers.Add(Marker);
+		}
+	}
+}
+
+AFrontierEnemyActor* UFrontierChallengeManager::GetFirstAliveEnemy() const
+{
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy) && Enemy->IsEnemyAlive())
+		{
+			return Enemy;
+		}
+	}
+	return nullptr;
+}
+
+AFrontierEnemyActor* UFrontierChallengeManager::GetActiveBossEnemy() const
+{
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy) && Enemy->IsEnemyAlive() && Enemy->IsBossEnemy())
+		{
+			return Enemy;
+		}
+	}
+	return nullptr;
+}
+
+int32 UFrontierChallengeManager::GetAliveEnemyCount() const
+{
+	int32 Count = 0;
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy) && Enemy->IsEnemyAlive())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+TArray<AFrontierEnemyActor*> UFrontierChallengeManager::GetActiveEnemiesList() const
+{
+	TArray<AFrontierEnemyActor*> Result;
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (IsValid(Enemy) && Enemy->IsEnemyActive())
+		{
+			Result.Add(Enemy);
+		}
+	}
+	return Result;
+}
+
+AFrontierDroneActor* UFrontierChallengeManager::GetActiveDrone(int32 Index) const
+{
+	if (Drones.IsValidIndex(Index) && IsValid(Drones[Index]) && Drones[Index]->IsDroneActive())
+	{
+		return Drones[Index];
+	}
+	return nullptr;
+}
+
+AFrontierDroneActor* UFrontierChallengeManager::GetFirstActiveDrone() const
+{
+	for (AFrontierDroneActor* Drone : Drones)
+	{
+		if (IsValid(Drone) && Drone->IsDroneActive())
+		{
+			return Drone;
+		}
+	}
+	return nullptr;
+}

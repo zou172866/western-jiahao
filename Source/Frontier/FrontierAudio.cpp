@@ -1,0 +1,87 @@
+#include "FrontierAudio.h"
+
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundWaveProcedural.h"
+
+void UFrontierAudioSynth::Initialize()
+{
+	if (bInitialized)
+	{
+		return;
+	}
+	bInitialized = true;
+
+	// Exact parameters from native/actions.gd lines 73-77.
+	CachedPCM.Add(EFrontierSfxCue::Shot,     GenerateChimePCM(162.0f,  0.34f,  1.43f,  1.05f));
+	CachedPCM.Add(EFrontierSfxCue::Hit,      GenerateChimePCM(1140.0f, 0.43f,  0.25f,  0.15f));
+	CachedPCM.Add(EFrontierSfxCue::Load,     GenerateChimePCM(565.0f,  0.16f,  0.84f,  0.72f));
+	CachedPCM.Add(EFrontierSfxCue::NextWave, GenerateChimePCM(735.0f,  0.58f, -0.26f,  0.0f));
+	CachedPCM.Add(EFrontierSfxCue::End,      GenerateChimePCM(369.0f,  1.20f,  0.005f, 0.0f));
+
+	// Extended cues for multi-weapon arsenal, melee, props & grapple
+	CachedPCM.Add(EFrontierSfxCue::Slash,    GenerateChimePCM(860.0f,  0.14f,  1.60f,  0.55f));
+	CachedPCM.Add(EFrontierSfxCue::Explode,  GenerateChimePCM(94.0f,   0.52f,  1.25f,  1.35f));
+	CachedPCM.Add(EFrontierSfxCue::Switch,   GenerateChimePCM(640.0f,  0.09f, -0.35f,  0.20f));
+	CachedPCM.Add(EFrontierSfxCue::Interact, GenerateChimePCM(920.0f,  0.22f, -0.40f,  0.08f));
+	CachedPCM.Add(EFrontierSfxCue::Launch,   GenerateChimePCM(280.0f,  0.38f, -1.10f,  0.32f));
+	CachedPCM.Add(EFrontierSfxCue::Grapple,  GenerateChimePCM(520.0f,  0.24f, -0.75f,  0.48f));
+}
+
+TArray<uint8> UFrontierAudioSynth::GenerateChimePCM(float Hz, float LengthSec, float Fall, float Grit)
+{
+	constexpr int32 SampleRate = 24000;
+	const int32 Count = FMath::Max(1, FMath::FloorToInt(static_cast<float>(SampleRate) * LengthSec));
+	TArray<uint8> PCM;
+	PCM.SetNumUninitialized(Count * 2);
+
+	FRandomStream Dice(1895);
+	for (int32 N = 0; N < Count; ++N)
+	{
+		const float T = static_cast<float>(N) / static_cast<float>(SampleRate);
+		const float Point = T / LengthSec;
+		const float Phase = 2.0f * PI * T * Hz * (1.0f - Fall * Point * 0.5f);
+		float Sample =
+			0.58f * FMath::Sin(Phase) +
+			0.19f * FMath::Sin(Phase * 2.02f) +
+			Grit * Dice.FRandRange(-1.0f, 1.0f) * FMath::Exp(-Point * 13.0f);
+		Sample *= FMath::Min(1.0f, T * 700.0f) * FMath::Exp(-Point * 4.6f) * (1.0f - Point);
+		const int16 Quantized = static_cast<int16>(FMath::RoundToInt(24500.0f * FMath::Clamp(Sample, -1.0f, 1.0f)));
+		PCM[N * 2 + 0] = static_cast<uint8>(Quantized & 0xFF);
+		PCM[N * 2 + 1] = static_cast<uint8>((Quantized >> 8) & 0xFF);
+	}
+	return PCM;
+}
+
+void UFrontierAudioSynth::PlayCue(UObject* WorldContext, EFrontierSfxCue Cue, bool bMuted)
+{
+	if (bMuted || !WorldContext || FApp::IsUnattended())
+	{
+		return;
+	}
+	if (!bInitialized)
+	{
+		Initialize();
+	}
+
+	const TArray<uint8>* Bytes = CachedPCM.Find(Cue);
+	if (!Bytes || Bytes->Num() == 0)
+	{
+		return;
+	}
+
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(GetTransientPackage());
+	if (!Wave)
+	{
+		return;
+	}
+
+	Wave->SetSampleRate(24000);
+	Wave->NumChannels = 1;
+	Wave->Duration = static_cast<float>(Bytes->Num() / 2) / 24000.0f;
+	Wave->SoundGroup = SOUNDGROUP_Effects;
+	Wave->bLooping = false;
+	Wave->QueueAudio(Bytes->GetData(), Bytes->Num());
+
+	// -10 dB ≈ 0.316 linear gain matching native/actions.gd line 71.
+	UGameplayStatics::PlaySound2D(WorldContext, Wave, 0.35f);
+}

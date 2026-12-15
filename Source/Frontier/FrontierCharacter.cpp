@@ -1,0 +1,1045 @@
+#include "FrontierCharacter.h"
+#include "Frontier.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
+#include "UObject/ConstructorHelpers.h"
+
+AFrontierCharacter::AFrontierCharacter()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	Capsule->InitCapsuleSize(CapsuleRadiusCm, StandingHalfHeightCm);
+	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationYaw = true;
+	bUseControllerRotationRoll = false;
+
+	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
+	FirstPersonCamera->SetupAttachment(Capsule);
+	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingEyeOffsetZ));
+	FirstPersonCamera->bUsePawnControlRotation = true;
+	FirstPersonCamera->SetFieldOfView(DefaultFovDeg);
+
+	// First-person AWM + gloved hands viewmodel attached to camera (matching native/view.gd)
+	WeaponPivot = CreateDefaultSubobject<USceneComponent>(TEXT("WeaponPivot"));
+	WeaponPivot->SetupAttachment(FirstPersonCamera);
+	WeaponPivot->SetRelativeLocation(FVector(24.0f, 16.2f, -13.4f));
+	WeaponPivot->SetRelativeRotation(FRotator(1.6f, -7.9f, 0.0f));
+	WeaponPivot->SetRelativeScale3D(FVector(0.104f));
+
+	RifleMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RifleMesh"));
+	RifleMesh->SetupAttachment(WeaponPivot);
+	RifleMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RifleMesh->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> AwmAsset(
+		TEXT("/Game/Frontier/Models/AWM/awm_clean/StaticMeshes/awm_clean.awm_clean"));
+	if (AwmAsset.Succeeded())
+	{
+		RifleMesh->SetStaticMesh(AwmAsset.Object);
+	}
+
+	PlungerMesh = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("PlungerMesh"));
+	PlungerMesh->SetupAttachment(WeaponPivot);
+	PlungerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PlungerMesh->SetCastShadow(false);
+	PlungerMesh->SetVisibility(false);
+
+	KnifePivot = CreateDefaultSubobject<USceneComponent>(TEXT("KnifePivot"));
+	KnifePivot->SetupAttachment(WeaponPivot);
+
+	KnifeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("KnifeMesh"));
+	KnifeMesh->SetupAttachment(KnifePivot);
+	KnifeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	KnifeMesh->SetCastShadow(false);
+	KnifeMesh->SetVisibility(false);
+
+	C4HoldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("C4HoldMesh"));
+	C4HoldMesh->SetupAttachment(WeaponPivot);
+	C4HoldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C4HoldMesh->SetCastShadow(false);
+	C4HoldMesh->SetVisibility(false);
+
+	LeftHandMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("LeftHandMesh"));
+	LeftHandMesh->SetupAttachment(WeaponPivot);
+	LeftHandMesh->SetRelativeLocation(FVector(88.6f, 1.9f, -5.2f));
+	LeftHandMesh->SetRelativeRotation(FRotator(-6.7f, -3.4f, 5.7f));
+	LeftHandMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LeftHandMesh->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> LeftHandAsset(
+		TEXT("/Game/Frontier/Models/HandLeft/fp_hand_left/SkeletalMeshes/fp_hand_left.fp_hand_left"));
+	if (LeftHandAsset.Succeeded())
+	{
+		LeftHandMesh->SetSkeletalMeshAsset(LeftHandAsset.Object);
+	}
+
+	RightHandMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("RightHandMesh"));
+	RightHandMesh->SetupAttachment(WeaponPivot);
+	RightHandMesh->SetRelativeLocation(FVector(-22.5f, 5.8f, -13.1f));
+	RightHandMesh->SetRelativeRotation(FRotator(2.6f, -9.7f, -32.5f));
+	RightHandMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RightHandMesh->SetCastShadow(false);
+
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> RightHandAsset(
+		TEXT("/Game/Frontier/Models/HandRight/fp_hand_right/SkeletalMeshes/fp_hand_right.fp_hand_right"));
+	if (RightHandAsset.Succeeded())
+	{
+		RightHandMesh->SetSkeletalMeshAsset(RightHandAsset.Object);
+	}
+
+	if (USkeletalMeshComponent* CharacterMesh = GetMesh())
+	{
+		CharacterMesh->SetHiddenInGame(true);
+		CharacterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->bOrientRotationToMovement = false;
+	Move->MaxWalkSpeed = WalkSpeedCm;
+	Move->MaxWalkSpeedCrouched = CrouchSpeedCm;
+	Move->JumpZVelocity = JumpSpeedCm;
+	Move->GravityScale = GravityScaleValue;
+	Move->MaxStepHeight = StepHeightCm;
+	Move->SetWalkableFloorAngle(48.0f);
+	Move->SetCrouchedHalfHeight(CrouchedHalfHeightCm);
+	Move->GetNavAgentPropertiesRef().bCanCrouch = true;
+	Move->bCanWalkOffLedgesWhenCrouching = true;
+	Move->GroundFriction = 8.0f;
+	Move->BrakingDecelerationWalking = 2400.0f;
+	Move->MaxAcceleration = 3200.0f;
+	Move->AirControl = 0.42f;
+	Move->PerchRadiusThreshold = 10.0f;
+	Move->PerchAdditionalHeight = 20.0f;
+	Move->bMaintainHorizontalGroundVelocity = true;
+	Move->bUseFlatBaseForFloorChecks = true;
+
+	BaseEyeHeight = StandingEyeOffsetZ;
+	CrouchedEyeHeight = CrouchedEyeOffsetZ;
+}
+
+void AFrontierCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (!bHasCachedSpawn)
+	{
+		CachedSpawnReference = GetActorLocation();
+		CachedSpawnRotation = GetActorRotation();
+		CachedSpawnRotation.Pitch = 0.0f;
+		CachedSpawnRotation.Roll = 0.0f;
+		bHasCachedSpawn = true;
+	}
+
+	EnsureArsenalAssetsLoaded();
+	ApplyLoadoutVisuals();
+	SnapToGroundAndReset(CachedSpawnReference, CachedSpawnRotation);
+	ResetViewmodelState(false);
+}
+
+void AFrontierCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	const bool bGrounded = Move && Move->IsMovingOnGround();
+
+	if (bGrappling && Move)
+	{
+		GrappleRemainingSec -= DeltaSeconds;
+		const FVector ToTarget = GrappleTargetWorld - GetActorLocation();
+		const float Dist = ToTarget.Size();
+		if (Dist <= 195.0f || GrappleRemainingSec <= 0.0f)
+		{
+			const FVector ExitDir = ToTarget.GetSafeNormal();
+			StopGrapplePull();
+			Move->Velocity = ExitDir * 680.0f + FVector(0.0f, 0.0f, 340.0f);
+			Move->SetMovementMode(MOVE_Falling);
+		}
+		else
+		{
+			const FVector PullDir = ToTarget / Dist;
+			Move->SetMovementMode(MOVE_Falling);
+			Move->Velocity = PullDir * 1950.0f + FVector(0.0f, 0.0f, 155.0f);
+		}
+	}
+
+	if (bGrounded)
+	{
+		CoyoteTimeRemaining = CoyoteDurationSec;
+	}
+	else
+	{
+		CoyoteTimeRemaining = FMath::Max(0.0f, CoyoteTimeRemaining - DeltaSeconds);
+	}
+
+	if (JumpBufferRemaining > 0.0f)
+	{
+		if (CoyoteTimeRemaining > 0.0f && Move)
+		{
+			if (bIsCrouched)
+			{
+				UnCrouch();
+			}
+			Move->Velocity.Z = JumpSpeedCm;
+			Move->SetMovementMode(MOVE_Falling);
+			CoyoteTimeRemaining = 0.0f;
+			JumpBufferRemaining = 0.0f;
+		}
+		else
+		{
+			JumpBufferRemaining = FMath::Max(0.0f, JumpBufferRemaining - DeltaSeconds);
+		}
+	}
+
+	const bool bWantCrouch = bCrouchHeld || bKeyboardCrouchHeld;
+	if (bWantCrouch && !bIsCrouched)
+	{
+		Crouch();
+	}
+	else if (!bWantCrouch && bIsCrouched)
+	{
+		UnCrouch();
+	}
+
+	UpdateMovementSpeed();
+
+	const float TargetOffsetZ = bIsCrouched ? CrouchedEyeOffsetZ : StandingEyeOffsetZ;
+	const float BlendAlpha = 1.0f - FMath::Exp(-18.0f * FMath::Clamp(DeltaSeconds, 0.0f, 0.1f));
+	CurrentCameraOffsetZ = FMath::Lerp(CurrentCameraOffsetZ, TargetOffsetZ, BlendAlpha);
+	if (FirstPersonCamera)
+	{
+		FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, CurrentCameraOffsetZ));
+	}
+
+	if (GetActorLocation().Z < CachedSpawnReference.Z - 2500.0f)
+	{
+		UE_LOG(LogFrontier, Warning, TEXT("Character fell below map floor threshold, resetting to active spawn."));
+		ResetToStreetSpawn();
+	}
+}
+
+void AFrontierCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	CurrentCameraOffsetZ += ScaledHalfHeightAdjust;
+	UpdateMovementSpeed();
+}
+
+void AFrontierCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	CurrentCameraOffsetZ -= ScaledHalfHeightAdjust;
+	UpdateMovementSpeed();
+}
+
+void AFrontierCharacter::ApplyMoveInput(float ForwardValue, float RightValue)
+{
+	if (!Controller)
+	{
+		return;
+	}
+
+	const FRotator YawOnly(0.0f, Controller->GetControlRotation().Yaw, 0.0f);
+	const FVector ForwardDir = FRotationMatrix(YawOnly).GetUnitAxis(EAxis::X);
+	const FVector RightDir = FRotationMatrix(YawOnly).GetUnitAxis(EAxis::Y);
+
+	FVector MoveDir = ForwardDir * ForwardValue + RightDir * RightValue;
+	const float Len = MoveDir.Size2D();
+	if (Len > 1.0f)
+	{
+		MoveDir /= Len;
+	}
+
+	if (!MoveDir.IsNearlyZero())
+	{
+		AddMovementInput(MoveDir, 1.0f);
+	}
+}
+
+void AFrontierCharacter::SetSprinting(bool bInSprinting)
+{
+	bSprintHeld = bInSprinting;
+	UpdateMovementSpeed();
+}
+
+void AFrontierCharacter::SetCrouchHeld(bool bInCrouchHeld)
+{
+	bCrouchHeld = bInCrouchHeld;
+	if (bCrouchHeld || bKeyboardCrouchHeld)
+	{
+		Crouch();
+	}
+	else
+	{
+		UnCrouch();
+	}
+	UpdateMovementSpeed();
+}
+
+void AFrontierCharacter::SetKeyboardMovementModifiers(bool bInKeyboardSprint, bool bInKeyboardCrouch)
+{
+	bKeyboardSprintHeld = bInKeyboardSprint;
+	bKeyboardCrouchHeld = bInKeyboardCrouch;
+	if (bCrouchHeld || bKeyboardCrouchHeld)
+	{
+		Crouch();
+	}
+	else if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+	UpdateMovementSpeed();
+}
+
+void AFrontierCharacter::TriggerJumpInput()
+{
+	if (bGrappling)
+	{
+		StopGrapplePull();
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->Velocity.Z = FMath::Max(Move->Velocity.Z, JumpSpeedCm * 0.85f);
+			Move->SetMovementMode(MOVE_Falling);
+		}
+		return;
+	}
+	JumpBufferRemaining = JumpBufferDurationSec;
+}
+
+void AFrontierCharacter::ReleaseJumpInput()
+{
+	StopJumping();
+}
+
+void AFrontierCharacter::EnsureArsenalAssetsLoaded()
+{
+	if (bArsenalAssetsLoaded)
+	{
+		return;
+	}
+	bArsenalAssetsLoaded = true;
+
+	for (int32 i = 0; i < FrontierArsenal::FirearmCount; ++i)
+	{
+		const EFrontierWeaponId Id = static_cast<EFrontierWeaponId>(i);
+		const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(Id);
+		if (!Spec.MeshAssetPath)
+		{
+			continue;
+		}
+		if (Spec.bIsSkeletalWeapon)
+		{
+			PlungerSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, Spec.MeshAssetPath);
+			if (PlungerMesh && PlungerSkeletalMesh)
+			{
+				PlungerMesh->SetSkinnedAssetAndUpdate(PlungerSkeletalMesh);
+				BasePlungerHandleTransform = PlungerMesh->GetBoneTransformByName(FName(TEXT("Handle")), EBoneSpaces::ComponentSpace);
+				bCapturedPlungerBaseHandle = true;
+			}
+		}
+		else
+		{
+			if (UStaticMesh* LoadedMesh = LoadObject<UStaticMesh>(nullptr, Spec.MeshAssetPath))
+			{
+				FirearmStaticMeshes.Add(Id, LoadedMesh);
+			}
+		}
+	}
+
+	for (int32 i = 0; i < FrontierArsenal::KnifeSkinCount; ++i)
+	{
+		const EFrontierKnifeSkinId SkinId = static_cast<EFrontierKnifeSkinId>(i);
+		const FFrontierKnifeSpec& KSpec = FrontierArsenal::GetKnifeSpec(SkinId);
+		if (KSpec.MeshAssetPath)
+		{
+			if (UStaticMesh* LoadedKnife = LoadObject<UStaticMesh>(nullptr, KSpec.MeshAssetPath))
+			{
+				KnifeStaticMeshes.Add(SkinId, LoadedKnife);
+			}
+		}
+	}
+
+	DynamiteC4StaticMesh = LoadObject<UStaticMesh>(nullptr, FrontierArsenal::GetDynamiteC4AssetPath());
+	if (C4HoldMesh && DynamiteC4StaticMesh)
+	{
+		C4HoldMesh->SetStaticMesh(DynamiteC4StaticMesh);
+	}
+
+	CachedLeftHandMeshes.SetNum(3);
+	CachedLeftHandMeshes[static_cast<int32>(EFrontierLeftHandPose::Grip)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetLeftHandAssetPath(EFrontierLeftHandPose::Grip));
+	CachedLeftHandMeshes[static_cast<int32>(EFrontierLeftHandPose::Open)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetLeftHandAssetPath(EFrontierLeftHandPose::Open));
+	CachedLeftHandMeshes[static_cast<int32>(EFrontierLeftHandPose::Plunger)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetLeftHandAssetPath(EFrontierLeftHandPose::Plunger));
+
+	CachedRightHandMeshes.SetNum(4);
+	CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Grip)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetRightHandAssetPath(EFrontierRightHandPose::Grip));
+	CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Open)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetRightHandAssetPath(EFrontierRightHandPose::Open));
+	CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Knife)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetRightHandAssetPath(EFrontierRightHandPose::Knife));
+	CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Thumb)] =
+		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetRightHandAssetPath(EFrontierRightHandPose::Thumb));
+}
+
+void AFrontierCharacter::ApplyHandMeshes(EFrontierLeftHandPose LeftPose, EFrontierRightHandPose RightPose)
+{
+	EnsureArsenalAssetsLoaded();
+
+	const int32 LeftIdx = FMath::Clamp(static_cast<int32>(LeftPose), 0, CachedLeftHandMeshes.Num() - 1);
+	if (LeftHandMesh && CachedLeftHandMeshes.IsValidIndex(LeftIdx) && CachedLeftHandMeshes[LeftIdx])
+	{
+		if (LeftHandMesh->GetSkeletalMeshAsset() != CachedLeftHandMeshes[LeftIdx])
+		{
+			LeftHandMesh->SetSkeletalMeshAsset(CachedLeftHandMeshes[LeftIdx]);
+		}
+	}
+
+	const int32 RightIdx = FMath::Clamp(static_cast<int32>(RightPose), 0, CachedRightHandMeshes.Num() - 1);
+	if (RightHandMesh && CachedRightHandMeshes.IsValidIndex(RightIdx) && CachedRightHandMeshes[RightIdx])
+	{
+		if (RightHandMesh->GetSkeletalMeshAsset() != CachedRightHandMeshes[RightIdx])
+		{
+			RightHandMesh->SetSkeletalMeshAsset(CachedRightHandMeshes[RightIdx]);
+		}
+	}
+}
+
+void AFrontierCharacter::ApplyLoadoutVisuals()
+{
+	EnsureArsenalAssetsLoaded();
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
+
+	if (ActiveGesture == EFrontierHandGesture::ThumbsDown)
+	{
+		if (RifleMesh) RifleMesh->SetVisibility(false);
+		if (PlungerMesh) PlungerMesh->SetVisibility(false);
+		if (KnifeMesh) KnifeMesh->SetVisibility(false);
+		if (C4HoldMesh) C4HoldMesh->SetVisibility(false);
+		ApplyHandMeshes(EFrontierLeftHandPose::Open, EFrontierRightHandPose::Thumb);
+		if (LeftHandMesh) LeftHandMesh->SetVisibility(true);
+		if (RightHandMesh) RightHandMesh->SetVisibility(true);
+		return;
+	}
+
+	const bool bShowRifle = !Spec.bIsSkeletalWeapon && !Spec.bIsMelee;
+	const bool bShowPlunger = Spec.bIsSkeletalWeapon;
+	const bool bShowKnife = Spec.bIsMelee;
+
+	if (RifleMesh)
+	{
+		if (bShowRifle)
+		{
+			if (TObjectPtr<UStaticMesh>* FoundMesh = FirearmStaticMeshes.Find(EquippedWeaponId))
+			{
+				if (*FoundMesh)
+				{
+					RifleMesh->SetStaticMesh(*FoundMesh);
+				}
+			}
+			RifleMesh->SetRelativeLocation(Spec.MeshLocalLocation);
+			RifleMesh->SetRelativeRotation(Spec.MeshLocalRotation);
+			RifleMesh->SetRelativeScale3D(Spec.MeshLocalScale);
+		}
+		RifleMesh->SetVisibility(bShowRifle);
+	}
+
+	if (PlungerMesh)
+	{
+		if (bShowPlunger && PlungerSkeletalMesh)
+		{
+			if (PlungerMesh->GetSkinnedAsset() != PlungerSkeletalMesh)
+			{
+				PlungerMesh->SetSkinnedAssetAndUpdate(PlungerSkeletalMesh);
+				BasePlungerHandleTransform = PlungerMesh->GetBoneTransformByName(FName(TEXT("Handle")), EBoneSpaces::ComponentSpace);
+				bCapturedPlungerBaseHandle = true;
+			}
+			PlungerMesh->SetRelativeLocation(Spec.MeshLocalLocation);
+			PlungerMesh->SetRelativeRotation(Spec.MeshLocalRotation);
+			PlungerMesh->SetRelativeScale3D(Spec.MeshLocalScale);
+		}
+		PlungerMesh->SetVisibility(bShowPlunger);
+	}
+
+	if (C4HoldMesh)
+	{
+		if (bShowPlunger && DynamiteC4StaticMesh)
+		{
+			C4HoldMesh->SetRelativeLocation(FVector(104.0f, 16.0f, -34.0f));
+			C4HoldMesh->SetRelativeRotation(FRotator(18.0f, -26.0f, 14.0f));
+			C4HoldMesh->SetRelativeScale3D(FVector(2.25f));
+		}
+		C4HoldMesh->SetVisibility(bShowPlunger);
+	}
+
+	if (KnifePivot && KnifeMesh)
+	{
+		if (bShowKnife)
+		{
+			const FFrontierKnifeSpec& KSpec = FrontierArsenal::GetKnifeSpec(EquippedKnifeSkinId);
+			if (TObjectPtr<UStaticMesh>* FoundKnife = KnifeStaticMeshes.Find(EquippedKnifeSkinId))
+			{
+				if (*FoundKnife)
+				{
+					KnifeMesh->SetStaticMesh(*FoundKnife);
+				}
+			}
+			KnifePivot->SetRelativeLocation(Spec.MeshLocalLocation);
+			KnifePivot->SetRelativeRotation(Spec.MeshLocalRotation);
+			KnifeMesh->SetRelativeLocation(KSpec.LocalLocation);
+			KnifeMesh->SetRelativeRotation(KSpec.LocalRotation);
+			KnifeMesh->SetRelativeScale3D(KSpec.LocalScale);
+		}
+		KnifeMesh->SetVisibility(bShowKnife);
+	}
+
+	const EFrontierLeftHandPose TargetLeftPose = (ActiveGesture == EFrontierHandGesture::Inspect || ActiveGesture == EFrontierHandGesture::Interact)
+		? EFrontierLeftHandPose::Open
+		: Spec.LeftHandPose;
+	const EFrontierRightHandPose TargetRightPose = (ActiveGesture == EFrontierHandGesture::Interact && !bShowKnife)
+		? EFrontierRightHandPose::Open
+		: Spec.RightHandPose;
+	ApplyHandMeshes(TargetLeftPose, TargetRightPose);
+
+	if (LeftHandMesh)
+	{
+		LeftHandMesh->SetRelativeLocation(Spec.LeftHandLocation);
+		LeftHandMesh->SetRelativeRotation(Spec.LeftHandRotation);
+		LeftHandMesh->SetVisibility(Spec.bShowLeftHand);
+	}
+	if (RightHandMesh)
+	{
+		RightHandMesh->SetRelativeLocation(Spec.RightHandLocation);
+		RightHandMesh->SetRelativeRotation(Spec.RightHandRotation);
+		RightHandMesh->SetVisibility(Spec.bShowRightHand);
+	}
+}
+
+void AFrontierCharacter::SetEquippedWeapon(EFrontierWeaponId InWeaponId)
+{
+	if (EquippedWeaponId == InWeaponId && ActiveGesture == EFrontierHandGesture::None)
+	{
+		ApplyLoadoutVisuals();
+		return;
+	}
+	EquippedWeaponId = InWeaponId;
+	ActiveGesture = EFrontierHandGesture::None;
+	GestureElapsed = 0.0f;
+	GestureDuration = 0.0f;
+	ScopeZoomAlpha = 0.0f;
+	RecoilKick = 0.0f;
+	MeleeSwingAlpha = 0.0f;
+	bMeleeHeavySwing = false;
+	PlungerDepressAlpha = 0.0f;
+	SwitchDrawRemaining = 0.22f;
+	ApplyLoadoutVisuals();
+}
+
+void AFrontierCharacter::SetKnifeSkin(EFrontierKnifeSkinId InSkinId)
+{
+	EquippedKnifeSkinId = InSkinId;
+	if (EquippedWeaponId == EFrontierWeaponId::Knife)
+	{
+		SwitchDrawRemaining = 0.16f;
+		ApplyLoadoutVisuals();
+	}
+}
+
+void AFrontierCharacter::TriggerHandGesture(EFrontierHandGesture InGesture)
+{
+	if (InGesture == EFrontierHandGesture::None)
+	{
+		CancelHandGesture();
+		return;
+	}
+	ActiveGesture = InGesture;
+	GestureElapsed = 0.0f;
+	switch (InGesture)
+	{
+	case EFrontierHandGesture::ThumbsDown:
+		GestureDuration = 1.45f;
+		ScopeZoomAlpha = 0.0f;
+		break;
+	case EFrontierHandGesture::Inspect:
+		GestureDuration = 1.35f;
+		break;
+	case EFrontierHandGesture::Interact:
+		GestureDuration = 0.55f;
+		break;
+	default:
+		GestureDuration = 0.0f;
+		break;
+	}
+	ApplyLoadoutVisuals();
+}
+
+void AFrontierCharacter::CancelHandGesture()
+{
+	if (ActiveGesture != EFrontierHandGesture::None)
+	{
+		ActiveGesture = EFrontierHandGesture::None;
+		GestureElapsed = 0.0f;
+		GestureDuration = 0.0f;
+		ApplyLoadoutVisuals();
+	}
+}
+
+float AFrontierCharacter::GetSniperScopeOverlayAlpha() const
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
+	return (Spec.bHasSniperScope && ActiveGesture != EFrontierHandGesture::ThumbsDown) ? ScopeZoomAlpha : 0.0f;
+}
+
+bool AFrontierCharacter::HasLoadedActiveWeaponMesh() const
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
+	if (Spec.bIsMelee)
+	{
+		return KnifeMesh && KnifeMesh->GetStaticMesh() != nullptr;
+	}
+	if (Spec.bIsSkeletalWeapon)
+	{
+		return PlungerMesh && PlungerMesh->GetSkinnedAsset() != nullptr;
+	}
+	return RifleMesh && RifleMesh->GetStaticMesh() != nullptr;
+}
+
+FString AFrontierCharacter::GetActiveWeaponMeshName() const
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
+	if (Spec.bIsMelee)
+	{
+		return (KnifeMesh && KnifeMesh->GetStaticMesh()) ? KnifeMesh->GetStaticMesh()->GetName() : TEXT("");
+	}
+	if (Spec.bIsSkeletalWeapon)
+	{
+		return (PlungerMesh && PlungerMesh->GetSkinnedAsset()) ? PlungerMesh->GetSkinnedAsset()->GetName() : TEXT("");
+	}
+	return (RifleMesh && RifleMesh->GetStaticMesh()) ? RifleMesh->GetStaticMesh()->GetName() : TEXT("");
+}
+
+FString AFrontierCharacter::GetActiveLeftHandMeshName() const
+{
+	return (LeftHandMesh && LeftHandMesh->GetSkeletalMeshAsset()) ? LeftHandMesh->GetSkeletalMeshAsset()->GetName() : TEXT("");
+}
+
+FString AFrontierCharacter::GetActiveRightHandMeshName() const
+{
+	return (RightHandMesh && RightHandMesh->GetSkeletalMeshAsset()) ? RightHandMesh->GetSkeletalMeshAsset()->GetName() : TEXT("");
+}
+
+void AFrontierCharacter::TriggerWeaponRecoil()
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
+	if (ActiveGesture == EFrontierHandGesture::ThumbsDown)
+	{
+		CancelHandGesture();
+	}
+	RecoilKick = FMath::Clamp(Spec.RecoilScale, 0.35f, 1.5f);
+	if (Spec.bIsMelee)
+	{
+		MeleeSwingAlpha = 1.0f;
+		bMeleeHeavySwing = false;
+	}
+	else if (Spec.bIsSkeletalWeapon)
+	{
+		PlungerDepressAlpha = 1.0f;
+	}
+}
+
+void AFrontierCharacter::TriggerMeleeHeavySwing()
+{
+	if (EquippedWeaponId != EFrontierWeaponId::Knife)
+	{
+		return;
+	}
+	if (ActiveGesture == EFrontierHandGesture::ThumbsDown)
+	{
+		CancelHandGesture();
+	}
+	MeleeSwingAlpha = 1.0f;
+	bMeleeHeavySwing = true;
+}
+
+void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
+{
+	ScopeZoomAlpha = 0.0f;
+	RecoilKick = 0.0f;
+	GaitWeight = 0.0f;
+	MeleeSwingAlpha = 0.0f;
+	bMeleeHeavySwing = false;
+	PlungerDepressAlpha = 0.0f;
+	SwitchDrawRemaining = 0.0f;
+	ActiveGesture = EFrontierHandGesture::None;
+	GestureElapsed = 0.0f;
+	GestureDuration = 0.0f;
+	ApplyLoadoutVisuals();
+	if (FirstPersonCamera)
+	{
+		FirstPersonCamera->SetFieldOfView(DefaultFovDeg);
+	}
+	if (WeaponPivot)
+	{
+		WeaponPivot->SetVisibility(bShowWeapon, false);
+		if (!bShowWeapon)
+		{
+			if (RifleMesh) RifleMesh->SetVisibility(false);
+			if (PlungerMesh) PlungerMesh->SetVisibility(false);
+			if (KnifeMesh) KnifeMesh->SetVisibility(false);
+			if (C4HoldMesh) C4HoldMesh->SetVisibility(false);
+			if (LeftHandMesh) LeftHandMesh->SetVisibility(false);
+			if (RightHandMesh) RightHandMesh->SetVisibility(false);
+		}
+	}
+	UpdateViewmodel(0.0f, bShowWeapon, false, 0.0f, 1.35f);
+}
+
+void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, bool bAiming, float ReloadRemainingSec, float ReloadTotalSec)
+{
+	const float Dt = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
+	const float SpeedMeters = GetVelocity().Size2D() * 0.01f;
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
+
+	if (ActiveGesture != EFrontierHandGesture::None)
+	{
+		GestureElapsed += Dt;
+		if (GestureElapsed >= GestureDuration)
+		{
+			ActiveGesture = EFrontierHandGesture::None;
+			GestureElapsed = 0.0f;
+			GestureDuration = 0.0f;
+			ApplyLoadoutVisuals();
+		}
+	}
+
+	SwitchDrawRemaining = FMath::Max(0.0f, SwitchDrawRemaining - Dt);
+	GaitWeight = FMath::Lerp(GaitWeight, FMath::Clamp(SpeedMeters / 7.0f, 0.0f, 1.0f), 1.0f - FMath::Exp(-Dt * 12.0f));
+	GaitPhase += Dt * (1.7f + SpeedMeters * 1.36f);
+
+	const bool bAllowAim = bShowWeapon && bAiming && !Spec.bIsMelee && (ActiveGesture != EFrontierHandGesture::ThumbsDown);
+	ScopeZoomAlpha = FMath::Lerp(ScopeZoomAlpha, bAllowAim ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 19.0f));
+	RecoilKick *= FMath::Exp(-Dt * 11.0f);
+	MeleeSwingAlpha = FMath::Max(0.0f, MeleeSwingAlpha - Dt * (bMeleeHeavySwing ? 2.4f : 3.4f));
+	PlungerDepressAlpha = FMath::Max(0.0f, PlungerDepressAlpha - Dt * 2.5f);
+
+	const float SafeReloadTotal = FMath::Max(0.25f, ReloadTotalSec);
+	const float Dip = FMath::Sin(PI * FMath::Clamp(ReloadRemainingSec / SafeReloadTotal, 0.0f, 1.0f));
+	const float DrawDip = FMath::Sin(PI * 0.5f * FMath::Clamp(SwitchDrawRemaining / 0.22f, 0.0f, 1.0f));
+
+	if (FirstPersonCamera)
+	{
+		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha);
+		FirstPersonCamera->SetFieldOfView(TargetFov);
+	}
+
+	if (WeaponPivot)
+	{
+		const bool bHiddenByScope = Spec.bHasSniperScope && (ScopeZoomAlpha >= 0.85f);
+		const bool bVisible = bShowWeapon && !bHiddenByScope;
+		WeaponPivot->SetVisibility(bVisible, false);
+
+		const bool bThumbsDown = (ActiveGesture == EFrontierHandGesture::ThumbsDown);
+		const bool bShowRifle = bVisible && !bThumbsDown && !Spec.bIsSkeletalWeapon && !Spec.bIsMelee;
+		const bool bShowPlunger = bVisible && !bThumbsDown && Spec.bIsSkeletalWeapon;
+		const bool bShowKnife = bVisible && !bThumbsDown && Spec.bIsMelee;
+
+		if (RifleMesh) RifleMesh->SetVisibility(bShowRifle);
+		if (PlungerMesh) PlungerMesh->SetVisibility(bShowPlunger);
+		if (C4HoldMesh) C4HoldMesh->SetVisibility(bShowPlunger);
+		if (KnifeMesh) KnifeMesh->SetVisibility(bShowKnife);
+		if (LeftHandMesh) LeftHandMesh->SetVisibility(bVisible && (bThumbsDown || Spec.bShowLeftHand));
+		if (RightHandMesh) RightHandMesh->SetVisibility(bVisible && (bThumbsDown || Spec.bShowRightHand));
+
+		const float SwayRight = FMath::Sin(GaitPhase) * 0.6f * GaitWeight;
+		const float SwayUp = FMath::Cos(GaitPhase * 2.0f) * 0.35f * GaitWeight + 0.082f * FMath::Sin(GaitPhase);
+		const float KickBack = RecoilKick * 1.7f;
+
+		// ADS shifts non-scoped guns slightly inward/upward; scoped weapons tuck down as scope vignette opens
+		const float AdsShiftY = Spec.bHasSniperScope ? 0.0f : (-5.8f * ScopeZoomAlpha);
+		const float AdsShiftZ = Spec.bHasSniperScope ? (-13.6f * ScopeZoomAlpha) : (2.4f * ScopeZoomAlpha);
+		const float AdsShiftX = Spec.bHasSniperScope ? 0.0f : (-2.0f * ScopeZoomAlpha);
+
+		float InspectPitch = 0.0f;
+		float InspectYaw = 0.0f;
+		float InspectRoll = 0.0f;
+		if (ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
+		{
+			const float U = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
+			const float Env = FMath::Sin(PI * U);
+			InspectPitch = 8.0f * Env;
+			InspectYaw = -26.0f * Env;
+			InspectRoll = 22.0f * Env;
+		}
+
+		const FVector LocalPos(
+			22.2f + AdsShiftX - KickBack,
+			14.8f + AdsShiftY + SwayRight,
+			-11.6f - 8.2f * Dip - 9.0f * DrawDip + AdsShiftZ + SwayUp);
+		const FRotator LocalRot(
+			1.6f + 5.3f * RecoilKick - 16.0f * Dip - 18.0f * DrawDip + InspectPitch,
+			-7.9f + InspectYaw,
+			-17.8f * Dip + InspectRoll);
+
+		WeaponPivot->SetRelativeLocation(LocalPos);
+		WeaponPivot->SetRelativeRotation(LocalRot);
+
+		// Drive 2-bone Plunger Detonator Handle depression
+		if (bShowPlunger && PlungerMesh && bCapturedPlungerBaseHandle)
+		{
+			FTransform HandleXform = BasePlungerHandleTransform;
+			const float PressCurve = FMath::Sin(PI * FMath::Clamp(PlungerDepressAlpha, 0.0f, 1.0f));
+			HandleXform.AddToTranslation(FVector(0.0f, 0.0f, -11.5f * PressCurve));
+			PlungerMesh->SetBoneTransformByName(FName(TEXT("Handle")), HandleXform, EBoneSpaces::ComponentSpace);
+		}
+
+		// Drive Knife slash & inspect spin
+		if (bShowKnife && KnifePivot)
+		{
+			const float SwingU = 1.0f - MeleeSwingAlpha;
+			const float SlashArc = (MeleeSwingAlpha > 0.0f) ? FMath::Sin(PI * SwingU) : 0.0f;
+			float SpinYaw = 0.0f;
+			if (ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
+			{
+				const float U = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
+				SpinYaw = 360.0f * FMath::SmoothStep(0.1f, 0.9f, U);
+			}
+			else if (bMeleeHeavySwing && MeleeSwingAlpha > 0.0f)
+			{
+				SpinYaw = 360.0f * SwingU;
+			}
+
+			const FVector SwingOffset = bMeleeHeavySwing
+				? FVector(46.0f * SlashArc, -95.0f * SlashArc, 14.0f * SlashArc)
+				: FVector(34.0f * SlashArc, -76.0f * SlashArc, -18.0f * SlashArc);
+			const FRotator SwingRot(
+				-48.0f * SlashArc,
+				-64.0f * SlashArc + SpinYaw,
+				-38.0f * SlashArc);
+
+			KnifePivot->SetRelativeLocation(Spec.MeshLocalLocation + SwingOffset);
+			KnifePivot->SetRelativeRotation(Spec.MeshLocalRotation + SwingRot);
+			if (RightHandMesh)
+			{
+				RightHandMesh->SetRelativeLocation(Spec.RightHandLocation + SwingOffset * 0.72f);
+				RightHandMesh->SetRelativeRotation(Spec.RightHandRotation + FRotator(-32.0f * SlashArc, -44.0f * SlashArc, -24.0f * SlashArc));
+			}
+		}
+
+		// Drive Thumbs-Down (倒赞) gesture with fp_hand_right_thumb + fp_hand_left_open.
+		// Forearm enters horizontally from the right edge while wrist pronates so the thumb points DOWN (-Z).
+		if (bThumbsDown && RightHandMesh && LeftHandMesh && GestureDuration > SMALL_NUMBER)
+		{
+			const float U = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
+			const float Raise = FMath::SmoothStep(0.0f, 0.16f, U) * (1.0f - FMath::SmoothStep(0.82f, 1.0f, U));
+			const float Twist = FMath::SmoothStep(0.14f, 0.36f, U) * (1.0f - FMath::SmoothStep(0.84f, 1.0f, U));
+			const float DoubleJab = (U > 0.38f && U < 0.80f) ? FMath::Abs(FMath::Sin((U - 0.38f) / 0.42f * 2.0f * PI)) : 0.0f;
+
+			RightHandMesh->SetRelativeLocation(FVector(
+				108.0f + 18.0f * Raise,
+				68.0f - 14.0f * Raise,
+				-70.0f + 56.0f * Raise - 16.0f * DoubleJab));
+			RightHandMesh->SetRelativeRotation(FRotator(
+				10.0f * Twist - 14.0f * DoubleJab,
+				-62.0f * Twist,
+				-118.0f * Twist));
+
+			LeftHandMesh->SetRelativeLocation(FVector(88.0f, -172.0f, -62.0f + 22.0f * Raise));
+			LeftHandMesh->SetRelativeRotation(FRotator(6.0f, 20.0f, 12.0f));
+		}
+	}
+}
+
+void AFrontierCharacter::UpdateMovementSpeed()
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move)
+	{
+		return;
+	}
+	Move->MaxWalkSpeedCrouched = CrouchSpeedCm * TemporarySpeedMultiplier;
+	const bool bWantSprint = (bSprintHeld || bKeyboardSprintHeld) && !bIsCrouched;
+	Move->MaxWalkSpeed = (bWantSprint ? SprintSpeedCm : WalkSpeedCm) * TemporarySpeedMultiplier;
+}
+
+bool AFrontierCharacter::TraceFloorBelow(const FVector& Origin, float TraceDownCm, float& OutFloorZ) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FrontierFloorTrace), true, this);
+	FHitResult Hit;
+	const FVector Start = Origin + FVector(0.0f, 0.0f, 90.0f);
+	const FVector End = Origin - FVector(0.0f, 0.0f, TraceDownCm);
+
+	if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_WorldStatic, Params) && Hit.bBlockingHit)
+	{
+		OutFloorZ = Hit.ImpactPoint.Z;
+		return true;
+	}
+	if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) && Hit.bBlockingHit)
+	{
+		OutFloorZ = Hit.ImpactPoint.Z;
+		return true;
+	}
+	return false;
+}
+
+void AFrontierCharacter::SnapToGroundAndReset(const FVector& ReferenceLocation, const FRotator& FacingRotation)
+{
+	CachedSpawnReference = ReferenceLocation;
+	CachedSpawnRotation = FRotator(0.0f, FacingRotation.Yaw, 0.0f);
+	bHasCachedSpawn = true;
+
+	bSprintHeld = false;
+	bCrouchHeld = false;
+	bKeyboardSprintHeld = false;
+	bKeyboardCrouchHeld = false;
+	bGrappling = false;
+	GrappleRemainingSec = 0.0f;
+	TemporarySpeedMultiplier = 1.0f;
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+
+	CoyoteTimeRemaining = 0.0f;
+	JumpBufferRemaining = 0.0f;
+	CurrentCameraOffsetZ = StandingEyeOffsetZ;
+
+	if (FirstPersonCamera)
+	{
+		FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingEyeOffsetZ));
+		FirstPersonCamera->SetFieldOfView(DefaultFovDeg);
+	}
+
+	FVector TargetLoc = ReferenceLocation;
+	float FloorZ = 0.0f;
+	if (TraceFloorBelow(ReferenceLocation, 600.0f, FloorZ))
+	{
+		const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		TargetLoc.Z = FloorZ + HalfHeight + 0.5f;
+	}
+
+	SetActorLocationAndRotation(TargetLoc, CachedSpawnRotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		Move->SetMovementMode(MOVE_Walking);
+		Move->FindFloor(GetCapsuleComponent()->GetComponentLocation(), Move->CurrentFloor, false);
+		if (Move->CurrentFloor.bBlockingHit)
+		{
+			Move->AdjustFloorHeight();
+		}
+	}
+
+	if (Controller)
+	{
+		Controller->SetControlRotation(CachedSpawnRotation);
+	}
+
+	UpdateMovementSpeed();
+	UE_LOG(LogFrontier, Log, TEXT("FrontierCharacter snapped to ground at %s (FloorZ=%.2f, Gap=%.2f cm)"),
+		*GetActorLocation().ToString(), FloorZ, GetFootToGroundGapCm());
+}
+
+void AFrontierCharacter::ResetToStreetSpawn()
+{
+	SnapToGroundAndReset(CachedSpawnReference, CachedSpawnRotation);
+}
+
+void AFrontierCharacter::SetGravityMultiplier(float Multiplier)
+{
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->GravityScale = GravityScaleValue * FMath::Clamp(Multiplier, 0.15f, 2.0f);
+	}
+}
+
+void AFrontierCharacter::SetTemporarySpeedMultiplier(float Multiplier)
+{
+	TemporarySpeedMultiplier = FMath::Clamp(Multiplier, 0.5f, 2.0f);
+	UpdateMovementSpeed();
+}
+
+void AFrontierCharacter::ApplyJumpPadLaunch(const FVector& LaunchVelocity)
+{
+	StopGrapplePull();
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+	CoyoteTimeRemaining = 0.0f;
+	JumpBufferRemaining = 0.0f;
+	LaunchCharacter(LaunchVelocity, true, true);
+}
+
+void AFrontierCharacter::StartGrapplePull(const FVector& TargetWorldLocation)
+{
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+	bGrappling = true;
+	GrappleTargetWorld = TargetWorldLocation;
+	GrappleRemainingSec = 1.15f;
+	CoyoteTimeRemaining = 0.0f;
+	JumpBufferRemaining = 0.0f;
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->SetMovementMode(MOVE_Falling);
+	}
+}
+
+void AFrontierCharacter::StopGrapplePull()
+{
+	bGrappling = false;
+	GrappleRemainingSec = 0.0f;
+}
+
+bool AFrontierCharacter::IsGroundedOnFloor() const
+{
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	return Move && Move->IsMovingOnGround();
+}
+
+float AFrontierCharacter::GetFootToGroundGapCm() const
+{
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Loc = GetActorLocation();
+	const float FootZ = Loc.Z - HalfHeight;
+	float FloorZ = 0.0f;
+	if (TraceFloorBelow(Loc, 600.0f, FloorZ))
+	{
+		return FootZ - FloorZ;
+	}
+	return 9999.0f;
+}
+
+float AFrontierCharacter::GetEyeWorldZCm() const
+{
+	return FirstPersonCamera ? FirstPersonCamera->GetComponentLocation().Z : (GetActorLocation().Z + StandingEyeOffsetZ);
+}
+
+float AFrontierCharacter::GetCurrentWalkSpeedCm() const
+{
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	return Move ? Move->MaxWalkSpeed : 0.0f;
+}

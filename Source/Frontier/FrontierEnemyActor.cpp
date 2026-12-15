@@ -1,0 +1,500 @@
+#include "FrontierEnemyActor.h"
+#include "Frontier.h"
+
+#include "Components/PoseableMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+
+namespace FrontierEnemyCatalog
+{
+	static const FFrontierEnemySpec Specs[15] = {
+		// 9x 16-bone V2 Humanoids
+		{
+			EFrontierEnemyKind::Goblin, EFrontierEnemyRig::Humanoid16,
+			TEXT("goblin"), TEXT("矿坑哥布林"),
+			TEXT("/Game/Frontier/Models/Enemies/goblin/SkeletalMeshes/goblin.goblin"),
+			false, false, 100.0f, 390.0f, 320.0f, 56.0f, 165.0f, 32.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Loader, EFrontierEnemyRig::Humanoid16,
+			TEXT("loader"), TEXT("蒸汽装卸机甲"),
+			TEXT("/Game/Frontier/Models/Enemies/loader/SkeletalMeshes/loader.loader"),
+			false, false, 220.0f, 250.0f, 520.0f, 84.0f, 245.0f, 38.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Raider, EFrontierEnemyRig::Humanoid16,
+			TEXT("raider"), TEXT("荒野掠夺者"),
+			TEXT("/Game/Frontier/Models/Enemies/raider/SkeletalMeshes/raider.raider"),
+			false, false, 110.0f, 355.0f, 440.0f, 58.0f, 188.0f, 30.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Trooper, EFrontierEnemyRig::Humanoid16,
+			TEXT("trooper"), TEXT("发条步兵"),
+			TEXT("/Game/Frontier/Models/Enemies/trooper/SkeletalMeshes/trooper.trooper"),
+			false, false, 130.0f, 310.0f, 560.0f, 56.0f, 198.0f, 30.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Stalker, EFrontierEnemyRig::Humanoid16,
+			TEXT("stalker"), TEXT("沙影潜行者"),
+			TEXT("/Game/Frontier/Models/Enemies/stalker/SkeletalMeshes/stalker.stalker"),
+			false, false, 115.0f, 420.0f, 340.0f, 56.0f, 195.0f, 30.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Weaver, EFrontierEnemyRig::Humanoid16,
+			TEXT("weaver"), TEXT("脉冲编织者"),
+			TEXT("/Game/Frontier/Models/Enemies/weaver/SkeletalMeshes/weaver.weaver"),
+			false, false, 135.0f, 320.0f, 640.0f, 58.0f, 202.0f, 32.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Reaper, EFrontierEnemyRig::Humanoid16,
+			TEXT("reaper"), TEXT("铜刃收割者"),
+			TEXT("/Game/Frontier/Models/Enemies/reaper/SkeletalMeshes/reaper.reaper"),
+			false, false, 210.0f, 340.0f, 420.0f, 88.0f, 275.0f, 38.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Juggernaut, EFrontierEnemyRig::Humanoid16,
+			TEXT("juggernaut"), TEXT("重装巨像"),
+			TEXT("/Game/Frontier/Models/Enemies/juggernaut/SkeletalMeshes/juggernaut.juggernaut"),
+			false, false, 310.0f, 210.0f, 560.0f, 115.0f, 360.0f, 46.0f, 0.92f
+		},
+		{
+			EFrontierEnemyKind::Bastion, EFrontierEnemyRig::Humanoid16,
+			TEXT("bastion"), TEXT("铁壁堡垒"),
+			TEXT("/Game/Frontier/Models/Enemies/bastion/SkeletalMeshes/bastion.bastion"),
+			false, false, 290.0f, 220.0f, 540.0f, 118.0f, 335.0f, 44.0f, 0.92f
+		},
+		// 2x 18-bone Boss/Elite Humanoids (16 + DialLeft/DialRight)
+		{
+			EFrontierEnemyKind::Prism, EFrontierEnemyRig::Humanoid18Boss,
+			TEXT("prism"), TEXT("棱镜执法者"),
+			TEXT("/Game/Frontier/Models/Enemies/prism/SkeletalMeshes/prism.prism"),
+			false, false, 230.0f, 290.0f, 620.0f, 74.0f, 245.0f, 38.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Boss, EFrontierEnemyRig::Humanoid18Boss,
+			TEXT("boss"), TEXT("铜日统领 · 秘藏首领"),
+			TEXT("/Game/Frontier/Models/Enemies/boss/SkeletalMeshes/boss.boss"),
+			false, true, 760.0f, 240.0f, 640.0f, 128.0f, 395.0f, 54.0f, 1.0f
+		},
+		// 4x Aerial / Mechanical Custom Rigs
+		{
+			EFrontierEnemyKind::Archon, EFrontierEnemyRig::AerialArchon,
+			TEXT("archon"), TEXT("穹顶执政官"),
+			TEXT("/Game/Frontier/Models/Enemies/archon/SkeletalMeshes/archon.archon"),
+			true, false, 165.0f, 340.0f, 760.0f, 96.0f, 240.0f, 42.0f, 0.95f
+		},
+		{
+			EFrontierEnemyKind::Leviathan, EFrontierEnemyRig::AerialLeviathan,
+			TEXT("leviathan"), TEXT("飞艇利维坦"),
+			TEXT("/Game/Frontier/Models/Enemies/leviathan/SkeletalMeshes/leviathan.leviathan"),
+			true, false, 250.0f, 280.0f, 880.0f, 125.0f, 175.0f, 48.0f, 1.0f
+		},
+		{
+			EFrontierEnemyKind::Pulsar, EFrontierEnemyRig::AerialPulsar,
+			TEXT("pulsar"), TEXT("脉冲陀螺核"),
+			TEXT("/Game/Frontier/Models/Enemies/pulsar/SkeletalMeshes/pulsar.pulsar"),
+			true, false, 175.0f, 320.0f, 740.0f, 98.0f, 220.0f, 46.0f, 0.95f
+		},
+		{
+			EFrontierEnemyKind::Tesseract, EFrontierEnemyRig::AerialTesseract,
+			TEXT("tesseract"), TEXT("超立方守卫"),
+			TEXT("/Game/Frontier/Models/Enemies/tesseract/SkeletalMeshes/tesseract.tesseract"),
+			true, false, 230.0f, 270.0f, 760.0f, 120.0f, 280.0f, 50.0f, 0.85f
+		},
+	};
+}
+
+const FFrontierEnemySpec& AFrontierEnemyActor::GetEnemySpec(EFrontierEnemyKind Kind)
+{
+	const int32 Index = FMath::Clamp(static_cast<int32>(Kind), 0, 14);
+	return FrontierEnemyCatalog::Specs[Index];
+}
+
+AFrontierEnemyActor::AFrontierEnemyActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+
+	EnemyMesh = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("EnemyMesh"));
+	EnemyMesh->SetupAttachment(Root);
+	EnemyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EnemyMesh->SetCastShadow(true);
+	EnemyMesh->SetBoundsScale(2.0f);
+
+	SetEnemyActive(false);
+}
+
+bool AFrontierEnemyActor::TraceFloorAt(const FVector& Pos, float& OutFloorZ) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FrontierEnemyFloor), true, this);
+	FHitResult Hit;
+	const FVector Start(Pos.X, Pos.Y, Pos.Z + 140.0f);
+	const FVector End(Pos.X, Pos.Y, Pos.Z - 320.0f);
+	if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_WorldStatic, Params) && Hit.bBlockingHit)
+	{
+		OutFloorZ = Hit.ImpactPoint.Z;
+		return true;
+	}
+	return false;
+}
+
+void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVector& InSpawnLocation, int32 InSlotIndex)
+{
+	const FFrontierEnemySpec& Spec = GetEnemySpec(InKind);
+	EnemyKind = InKind;
+	RigType = Spec.Rig;
+	bAerial = Spec.bAerial;
+	bIsBoss = Spec.bBoss;
+	SlotIndex = InSlotIndex;
+	MaxHP = Spec.MaxHP;
+	CurrentHP = Spec.MaxHP;
+	BaseVisualScale = Spec.VisualScale;
+	AnimTime = static_cast<float>(InSlotIndex) * 1.13f;
+	StridePhase = static_cast<float>(InSlotIndex) * 1.7f;
+	HitFlinchAlpha = 0.0f;
+	DeathElapsed = 0.0f;
+	bDying = false;
+	LastFloorGapCm = 0.0f;
+	LastProceduralBoneAngleDeg = 0.0f;
+
+	if (Spec.AssetPath && EnemyMesh)
+	{
+		if (USkeletalMesh* LoadedMesh = LoadObject<USkeletalMesh>(nullptr, Spec.AssetPath))
+		{
+			EnemyMesh->SetSkinnedAssetAndUpdate(LoadedMesh);
+			CaptureBaseBoneTransforms();
+		}
+		else
+		{
+			UE_LOG(LogFrontier, Warning, TEXT("Failed to load Enemy SkeletalMesh: %s"), Spec.AssetPath);
+		}
+	}
+
+	FVector SpawnLoc = InSpawnLocation;
+	if (!bAerial)
+	{
+		float FloorZ = 0.0f;
+		if (TraceFloorAt(FVector(SpawnLoc.X, SpawnLoc.Y, 60.0f), FloorZ))
+		{
+			SpawnLoc.Z = FloorZ;
+			LastFloorGapCm = 0.0f;
+		}
+	}
+	HomeLocation = SpawnLoc;
+	SetActorLocationAndRotation(SpawnLoc, FRotator(0.0f, 180.0f, 0.0f));
+	SetActorScale3D(FVector(BaseVisualScale));
+	if (EnemyMesh)
+	{
+		EnemyMesh->SetRelativeLocation(FVector::ZeroVector);
+		const float MeshYawOffset = (RigType == EFrontierEnemyRig::Humanoid16 || RigType == EFrontierEnemyRig::Humanoid18Boss) ? -90.0f : 0.0f;
+		EnemyMesh->SetRelativeRotation(FRotator(0.0f, MeshYawOffset, 0.0f));
+	}
+	SetEnemyActive(true);
+}
+
+void AFrontierEnemyActor::CaptureBaseBoneTransforms()
+{
+	BaseBoneTransforms.Reset();
+	bHasHeadBone = false;
+	if (!EnemyMesh || !EnemyMesh->GetSkinnedAsset())
+	{
+		return;
+	}
+	const FReferenceSkeleton& RefSkel = EnemyMesh->GetSkinnedAsset()->GetRefSkeleton();
+	const int32 NumBones = RefSkel.GetNum();
+	for (int32 i = 0; i < NumBones; ++i)
+	{
+		const FName BoneName = RefSkel.GetBoneName(i);
+		const FTransform BaseXform = EnemyMesh->GetBoneTransformByName(BoneName, EBoneSpaces::ComponentSpace);
+		BaseBoneTransforms.Add(BoneName, BaseXform);
+		if (BoneName == FName(TEXT("Head")))
+		{
+			bHasHeadBone = true;
+		}
+	}
+}
+
+void AFrontierEnemyActor::SetEnemyActive(bool bInActive)
+{
+	bEnemyActive = bInActive;
+	SetActorHiddenInGame(!bInActive);
+}
+
+void AFrontierEnemyActor::ApplyBoneDelta(FName BoneName, const FRotator& DeltaRot, const FVector& DeltaTranslation)
+{
+	if (!EnemyMesh)
+	{
+		return;
+	}
+	const FTransform* Base = BaseBoneTransforms.Find(BoneName);
+	if (!Base)
+	{
+		return;
+	}
+	FTransform Out = *Base;
+	Out.SetRotation((FQuat(DeltaRot) * Base->GetRotation()).GetNormalized());
+	Out.AddToTranslation(DeltaTranslation);
+	EnemyMesh->SetBoneTransformByName(BoneName, Out, EBoneSpaces::ComponentSpace);
+}
+
+void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLocation)
+{
+	if (!bEnemyActive)
+	{
+		return;
+	}
+
+	const float Dt = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
+	AnimTime += Dt;
+	HitFlinchAlpha = FMath::Max(0.0f, HitFlinchAlpha - Dt * 4.2f);
+
+	if (bDying)
+	{
+		DeathElapsed += Dt;
+		const float U = FMath::Clamp(DeathElapsed / 0.65f, 0.0f, 1.0f);
+		if (EnemyMesh)
+		{
+			const float MeshYawOffset = (RigType == EFrontierEnemyRig::Humanoid16 || RigType == EFrontierEnemyRig::Humanoid18Boss) ? -90.0f : 0.0f;
+			EnemyMesh->SetRelativeRotation(FRotator(-82.0f * U, MeshYawOffset, 18.0f * U));
+			EnemyMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -24.0f * U));
+		}
+		const float Shrink = FMath::Lerp(BaseVisualScale, BaseVisualScale * 0.12f, FMath::SmoothStep(0.55f, 1.0f, U));
+		SetActorScale3D(FVector(Shrink));
+		if (DeathElapsed >= 0.65f)
+		{
+			SetEnemyActive(false);
+		}
+		return;
+	}
+
+	const FFrontierEnemySpec& Spec = GetEnemySpec(EnemyKind);
+	FVector CurLoc = GetActorLocation();
+	float MoveSpeedUsed = 0.0f;
+
+	if (bAerial)
+	{
+		const float T = AnimTime * (0.72f + (SlotIndex % 3) * 0.16f) + static_cast<float>(SlotIndex) * 1.9f;
+		const FVector Offset(
+			FMath::Cos(T * 0.85f) * 260.0f,
+			FMath::Sin(T) * 320.0f,
+			FMath::Sin(T * 1.45f) * 65.0f);
+		CurLoc = HomeLocation + Offset;
+		SetActorLocation(CurLoc);
+
+		const FVector ToPlayer = PlayerLocation - CurLoc;
+		const float TargetYaw = ToPlayer.IsNearlyZero() ? 180.0f : ToPlayer.Rotation().Yaw;
+		const float CurYaw = FMath::FInterpTo(GetActorRotation().Yaw, TargetYaw, Dt, 4.0f);
+		const float BankRoll = FMath::Sin(T) * 10.0f;
+		SetActorRotation(FRotator(0.0f, CurYaw, BankRoll));
+		MoveSpeedUsed = Spec.MoveSpeedCm;
+	}
+	else
+	{
+		// Ground navigation within open Saint City Plaza square (keeps clear of outer shops)
+		FVector ToPlayer2D(PlayerLocation.X - CurLoc.X, PlayerLocation.Y - CurLoc.Y, 0.0f);
+		const float Dist2D = ToPlayer2D.Size();
+		const FVector DirToPlayer = (Dist2D > 10.0f) ? (ToPlayer2D / Dist2D) : FVector(-1.0f, 0.0f, 0.0f);
+		const FVector Tangent(-DirToPlayer.Y, DirToPlayer.X, 0.0f);
+		const float StrafeSign = ((SlotIndex % 2) == 0 ? 1.0f : -1.0f) * FMath::Sin(AnimTime * 0.65f + static_cast<float>(SlotIndex));
+
+		FVector MoveDir = FVector::ZeroVector;
+		if (Dist2D > Spec.PreferredRangeCm + 60.0f)
+		{
+			MoveDir = (DirToPlayer * 0.88f + Tangent * (0.35f * StrafeSign)).GetSafeNormal();
+		}
+		else if (Dist2D < Spec.PreferredRangeCm - 120.0f)
+		{
+			MoveDir = (-DirToPlayer * 0.55f + Tangent * (0.80f * StrafeSign)).GetSafeNormal();
+		}
+		else
+		{
+			MoveDir = Tangent * StrafeSign;
+		}
+
+		if (!MoveDir.IsNearlyZero())
+		{
+			MoveSpeedUsed = Spec.MoveSpeedCm * (HitFlinchAlpha > 0.1f ? 0.45f : 1.0f);
+			CurLoc.X = FMath::Clamp(CurLoc.X + MoveDir.X * MoveSpeedUsed * Dt, -1420.0f, 1480.0f);
+			CurLoc.Y = FMath::Clamp(CurLoc.Y + MoveDir.Y * MoveSpeedUsed * Dt, -980.0f, 980.0f);
+		}
+
+		float FloorZ = CurLoc.Z;
+		if (TraceFloorAt(CurLoc, FloorZ))
+		{
+			CurLoc.Z = FMath::FInterpTo(CurLoc.Z, FloorZ, Dt, 18.0f);
+			LastFloorGapCm = FMath::Abs(CurLoc.Z - FloorZ);
+		}
+		SetActorLocation(CurLoc);
+
+		const float TargetYaw = DirToPlayer.Rotation().Yaw;
+		const FRotator NewRot = FMath::RInterpTo(GetActorRotation(), FRotator(0.0f, TargetYaw, 0.0f), Dt, 6.5f);
+		SetActorRotation(NewRot);
+	}
+
+	// Hit scale feedback pop
+	const float HitPop = 1.0f + 0.05f * FMath::Sin(PI * HitFlinchAlpha);
+	SetActorScale3D(FVector(BaseVisualScale * HitPop));
+
+	ApplyProceduralRig(Dt, MoveSpeedUsed, PlayerLocation);
+}
+
+void AFrontierEnemyActor::ApplyProceduralRig(float DeltaSeconds, float HorizontalSpeedCm, const FVector& PlayerLocation)
+{
+	if (!EnemyMesh || BaseBoneTransforms.Num() == 0)
+	{
+		return;
+	}
+
+	const float StrideNorm = FMath::Clamp(HorizontalSpeedCm / 320.0f, 0.25f, 1.35f);
+	StridePhase += DeltaSeconds * (4.2f + StrideNorm * 3.8f);
+
+	if (RigType == EFrontierEnemyRig::Humanoid16 || RigType == EFrontierEnemyRig::Humanoid18Boss)
+	{
+		const float S = FMath::Sin(StridePhase);
+		const float C = FMath::Cos(StridePhase);
+		const float LegSwing = (bIsBoss ? 19.0f : 26.0f) * S * FMath::Min(1.0f, StrideNorm);
+		const float ArmSwing = (bIsBoss ? 16.0f : 22.0f) * S;
+		const float BobZ = FMath::Abs(S) * (bIsBoss ? 6.5f : 8.5f);
+		const float FlinchPitch = -16.0f * HitFlinchAlpha;
+
+		LastProceduralBoneAngleDeg = FMath::Abs(LegSwing) + FMath::Abs(ArmSwing);
+
+		ApplyBoneDelta(FName(TEXT("Pelvis")), FRotator(FlinchPitch * 0.4f, S * 5.0f, C * 3.0f), FVector(0.0f, 0.0f, BobZ));
+		ApplyBoneDelta(FName(TEXT("Chest")), FRotator(FlinchPitch, -S * 7.5f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("Head")), FRotator(FlinchPitch * 0.6f + 4.0f * C, S * 8.0f, 0.0f));
+
+		ApplyBoneDelta(FName(TEXT("LeftThigh")), FRotator(LegSwing, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("RightThigh")), FRotator(-LegSwing, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("LeftShin")), FRotator(FMath::Max(0.0f, -LegSwing * 0.85f), 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("RightShin")), FRotator(FMath::Max(0.0f, LegSwing * 0.85f), 0.0f, 0.0f));
+
+		ApplyBoneDelta(FName(TEXT("LeftUpperArm")), FRotator(-ArmSwing, 0.0f, -6.0f));
+		ApplyBoneDelta(FName(TEXT("RightUpperArm")), FRotator(ArmSwing + 10.0f, 0.0f, 6.0f));
+		ApplyBoneDelta(FName(TEXT("LeftForearm")), FRotator(-14.0f - 8.0f * C, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("RightForearm")), FRotator(-18.0f + 8.0f * C, 0.0f, 0.0f));
+
+		if (RigType == EFrontierEnemyRig::Humanoid18Boss)
+		{
+			const float SpinDeg = FMath::Fmod(AnimTime * 135.0f, 360.0f);
+			ApplyBoneDelta(FName(TEXT("DialLeft")), FRotator(0.0f, 0.0f, SpinDeg));
+			ApplyBoneDelta(FName(TEXT("DialRight")), FRotator(0.0f, 0.0f, -SpinDeg));
+		}
+	}
+	else if (RigType == EFrontierEnemyRig::AerialArchon)
+	{
+		const float Flap = 28.0f * FMath::Sin(AnimTime * 5.6f);
+		LastProceduralBoneAngleDeg = FMath::Abs(Flap);
+		ApplyBoneDelta(FName(TEXT("LeftWing")), FRotator(0.0f, 0.0f, Flap));
+		ApplyBoneDelta(FName(TEXT("RightWing")), FRotator(0.0f, 0.0f, -Flap));
+		ApplyBoneDelta(FName(TEXT("LeftArm")), FRotator(12.0f * FMath::Cos(AnimTime * 3.0f), 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("RightArm")), FRotator(-12.0f * FMath::Cos(AnimTime * 3.0f), 0.0f, 0.0f));
+	}
+	else if (RigType == EFrontierEnemyRig::AerialLeviathan)
+	{
+		const float Spin = FMath::Fmod(AnimTime * 460.0f, 360.0f);
+		LastProceduralBoneAngleDeg = 45.0f;
+		ApplyBoneDelta(FName(TEXT("Propeller")), FRotator(0.0f, 0.0f, Spin));
+	}
+	else if (RigType == EFrontierEnemyRig::AerialPulsar)
+	{
+		const float Spin = FMath::Fmod(AnimTime * 165.0f, 360.0f);
+		LastProceduralBoneAngleDeg = 45.0f;
+		ApplyBoneDelta(FName(TEXT("OuterRing")), FRotator(0.0f, Spin, 0.0f));
+		ApplyBoneDelta(FName(TEXT("MiddleRing")), FRotator(Spin * 1.25f, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("InnerRing")), FRotator(0.0f, 0.0f, -Spin * 1.6f));
+	}
+	else if (RigType == EFrontierEnemyRig::AerialTesseract)
+	{
+		const float Spin = FMath::Fmod(AnimTime * 110.0f, 360.0f);
+		LastProceduralBoneAngleDeg = 45.0f;
+		ApplyBoneDelta(FName(TEXT("DialFront")), FRotator(0.0f, 0.0f, Spin));
+		ApplyBoneDelta(FName(TEXT("DialBack")), FRotator(0.0f, 0.0f, -Spin));
+		ApplyBoneDelta(FName(TEXT("DialLeft")), FRotator(Spin, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("DialRight")), FRotator(-Spin, 0.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("DialTop")), FRotator(0.0f, Spin, 0.0f));
+		ApplyBoneDelta(FName(TEXT("DialBottom")), FRotator(0.0f, -Spin, 0.0f));
+	}
+}
+
+bool AFrontierEnemyActor::ApplyDamage(float Amount, bool bIsHeadshot)
+{
+	if (!IsEnemyAlive())
+	{
+		return false;
+	}
+	const float FinalDmg = FMath::Max(1.0f, Amount * (bIsHeadshot ? 2.0f : 1.0f));
+	CurrentHP = FMath::Max(0.0f, CurrentHP - FinalDmg);
+	HitFlinchAlpha = 1.0f;
+
+	if (CurrentHP <= 0.0f)
+	{
+		bDying = true;
+		DeathElapsed = 0.0f;
+		UE_LOG(LogFrontier, Log, TEXT("Enemy defeated: %s (Headshot=%d)"), *GetEnemyDisplayName(), bIsHeadshot ? 1 : 0);
+		return true;
+	}
+	return false;
+}
+
+FString AFrontierEnemyActor::GetEnemyDisplayName() const
+{
+	return FString(GetEnemySpec(EnemyKind).DisplayName);
+}
+
+FString AFrontierEnemyActor::GetLoadedMeshName() const
+{
+	return (EnemyMesh && EnemyMesh->GetSkinnedAsset()) ? EnemyMesh->GetSkinnedAsset()->GetName() : TEXT("");
+}
+
+int32 AFrontierEnemyActor::GetBoneCount() const
+{
+	return EnemyMesh ? EnemyMesh->GetNumBones() : 0;
+}
+
+FVector AFrontierEnemyActor::GetBodyTargetWorld() const
+{
+	const FFrontierEnemySpec& Spec = GetEnemySpec(EnemyKind);
+	if (bAerial)
+	{
+		return GetActorLocation();
+	}
+	return GetActorLocation() + FVector(0.0f, 0.0f, Spec.BodyHeightCm * 0.52f * BaseVisualScale);
+}
+
+FVector AFrontierEnemyActor::GetHeadTargetWorld() const
+{
+	if (bHasHeadBone && EnemyMesh && EnemyMesh->GetSkinnedAsset())
+	{
+		const FVector BoneLoc = EnemyMesh->GetBoneLocationByName(FName(TEXT("Head")), EBoneSpaces::WorldSpace);
+		if (!BoneLoc.IsNearlyZero())
+		{
+			return BoneLoc;
+		}
+	}
+	const FFrontierEnemySpec& Spec = GetEnemySpec(EnemyKind);
+	return GetActorLocation() + FVector(0.0f, 0.0f, (bAerial ? 40.0f : Spec.BodyHeightCm * 0.86f * BaseVisualScale));
+}
+
+FVector AFrontierEnemyActor::GetMarkerAnchorWorld() const
+{
+	const FFrontierEnemySpec& Spec = GetEnemySpec(EnemyKind);
+	const float TopZ = bAerial ? (Spec.BodyHeightCm * 0.55f) : (Spec.BodyHeightCm * BaseVisualScale + 36.0f);
+	return GetActorLocation() + FVector(0.0f, 0.0f, TopZ);
+}
+
+float AFrontierEnemyActor::GetBodyHitRadiusCm() const
+{
+	return GetEnemySpec(EnemyKind).BodyRadiusCm * BaseVisualScale * 1.25f;
+}
+
+float AFrontierEnemyActor::GetHeadHitRadiusCm() const
+{
+	return GetEnemySpec(EnemyKind).HeadRadiusCm * BaseVisualScale * 1.30f;
+}

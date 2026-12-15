@@ -1,0 +1,137 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "FrontierArsenal.h"
+#include "FrontierTypes.h"
+#include "UObject/Object.h"
+#include "FrontierChallengeManager.generated.h"
+
+class AFrontierCharacter;
+class AFrontierDroneActor;
+class AFrontierEnemyActor;
+class APlayerController;
+class UFrontierAudioSynth;
+
+/**
+ * Manages the Saint City Plaza 60-second 3-wave (9 clockwork birds) timed challenge,
+ * weapon ammo/reload/cooldown state, hitscan detection with LOS occlusion, and HUD markers.
+ */
+UCLASS()
+class FRONTIER_API UFrontierChallengeManager : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr int32 MagazineCapacity = 5;
+	static constexpr int32 TotalTargets = 9;
+	static constexpr int32 TargetsPerWave = 3;
+	static constexpr int32 EnemyWaveTotalWaves = 4;
+	static constexpr int32 EnemyWaveTotalTargets = 18;
+	static constexpr float TimeLimitSec = 60.0f;
+	static constexpr float EnemyWaveTimeLimitSec = 180.0f;
+	static constexpr float ShotCooldownSec = 0.51f;
+	static constexpr float ReloadDurationSec = 1.35f;
+	static constexpr float WaveDelaySec = 1.40f;
+	static constexpr float HitRadiusCm = 75.0f;
+
+	void Initialize(UWorld* World, UFrontierAudioSynth* InAudio);
+	void StartRun(bool bInChallengeMode);
+	void StartEnemyWaveRun();
+	void SpawnShrineEncounter(bool bMountainBoss);
+	void ClearAllEnemies();
+	void SetEnemiesHidden(bool bHide);
+	void RestoreState(bool bInChallengeMode, int32 InWave, int32 InCleared, int32 InAttempts, int32 InMagazine, float InElapsed);
+
+	/** Returns true if challenge just finished (won or time expired). */
+	bool TickRun(float DeltaSeconds, bool bMuted, const FVector& PlayerLocation = FVector(-1750.0f, 0.0f, 91.0f));
+
+	/** Returns true if a shot was fired. Sets OutJustCompleted if 9th bird was hit. */
+	bool TryShoot(AFrontierCharacter* Shooter, bool bMuted, bool& OutJustCompleted);
+
+	bool TryReload(bool bMuted);
+
+	void CollectScreenMarkers(APlayerController* PC, AFrontierCharacter* Shooter, TArray<FFrontierDroneScreenMarker>& OutMarkers) const;
+
+	bool HasClearPath(const FVector& Eye, const FVector& Target, const AActor* IgnoreActor) const;
+
+	AFrontierDroneActor* GetActiveDrone(int32 Index) const;
+	AFrontierDroneActor* GetFirstActiveDrone() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	AFrontierEnemyActor* GetFirstAliveEnemy() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	AFrontierEnemyActor* GetActiveBossEnemy() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	int32 GetAliveEnemyCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	TArray<AFrontierEnemyActor*> GetActiveEnemiesList() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	int32 GetLastShotHeadshots() const { return LastShotHeadshots; }
+
+	void SetActiveWeapon(EFrontierWeaponId InWeaponId);
+	EFrontierWeaponId GetActiveWeaponId() const { return ActiveWeaponId; }
+	int32 GetMaxMagazine() const;
+	float GetActiveReloadDuration() const;
+	void RefillCurrentMagazine();
+	void SetTemporaryReloadScale(float InScale, float DurationSec);
+
+	EFrontierChallengeTrack GetChallengeTrack() const { return ChallengeTrack; }
+	bool IsEnemyWaveTrack() const { return ChallengeTrack == EFrontierChallengeTrack::EnemyWaves; }
+	int32 GetTotalTargets() const { return IsEnemyWaveTrack() ? EnemyWaveTotalTargets : TotalTargets; }
+	int32 GetTotalWaves() const { return IsEnemyWaveTrack() ? EnemyWaveTotalWaves : 3; }
+	float GetActiveTimeLimitSec() const { return IsEnemyWaveTrack() ? EnemyWaveTimeLimitSec : TimeLimitSec; }
+
+	bool IsChallengeMode() const { return bChallengeMode; }
+	bool DidWin() const { return Cleared >= GetTotalTargets(); }
+	float GetElapsedSec() const { return ElapsedSec; }
+	int32 GetCleared() const { return Cleared; }
+	int32 GetAttempts() const { return Attempts; }
+	int32 GetMagazine() const { return Magazine; }
+	int32 GetWaveIndex() const { return WaveIndex; }
+	float GetWaveDelayRemaining() const { return WaveDelayRemaining; }
+	float GetReloadRemaining() const { return ReloadRemaining; }
+	float GetFlashRemaining() const { return FlashRemaining; }
+	float GetHitMarkerRemaining() const { return HitMarkerRemaining; }
+	int32 GetAccuracyPercent() const { return FMath::RoundToInt(100.0f * static_cast<float>(Cleared) / static_cast<float>(FMath::Max(1, Attempts))); }
+
+private:
+	void EnsureDronesSpawned();
+	void UpdateAllDronePoses();
+	void SpawnEnemyWave(int32 InWaveIndex);
+	AFrontierEnemyActor* SpawnSingleEnemy(uint8 KindValue, const FVector& SpawnLoc, int32 SlotIdx);
+
+	TWeakObjectPtr<UWorld> CachedWorld;
+	UPROPERTY()
+	TObjectPtr<UFrontierAudioSynth> AudioSynth;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AFrontierDroneActor>> Drones;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AFrontierEnemyActor>> Enemies;
+
+	EFrontierChallengeTrack ChallengeTrack = EFrontierChallengeTrack::ClockworkBirds;
+	EFrontierWeaponId ActiveWeaponId = EFrontierWeaponId::AWM;
+	TMap<EFrontierWeaponId, int32> WeaponMagazines;
+	bool bChallengeMode = false;
+	bool bEnemiesHiddenForAtlas = false;
+	float ElapsedSec = 0.0f;
+	int32 Cleared = 0;
+	int32 Attempts = 0;
+	int32 Magazine = MagazineCapacity;
+	int32 WaveIndex = 0;
+	float WaveDelayRemaining = 0.0f;
+	float CooldownRemaining = 0.0f;
+	float ReloadRemaining = 0.0f;
+	float ActiveReloadTotal = ReloadDurationSec;
+	float TemporaryReloadScale = 1.0f;
+	float TemporaryReloadRemaining = 0.0f;
+	float FlashRemaining = 0.0f;
+	float HitMarkerRemaining = 0.0f;
+	int32 ShotSeed = 1895;
+	int32 LastShotHeadshots = 0;
+};
