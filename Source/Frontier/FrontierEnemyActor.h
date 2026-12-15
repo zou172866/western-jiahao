@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "FrontierEnemyActor.generated.h"
 
+class UPointLightComponent;
 class UPoseableMeshComponent;
 
 UENUM(BlueprintType)
@@ -85,10 +86,23 @@ public:
 
 	void InitializeEnemy(EFrontierEnemyKind InKind, const FVector& InSpawnLocation, int32 InSlotIndex);
 	void SetEnemyActive(bool bInActive);
-	void TickEnemy(float DeltaSeconds, const FVector& PlayerLocation, bool bCanAttack = true, FFrontierEnemyAttackEvent* OutAttack = nullptr);
+	void TickEnemy(
+		float DeltaSeconds,
+		const FVector& PlayerLocation,
+		bool bCanAttack = true,
+		FFrontierEnemyAttackEvent* OutAttack = nullptr,
+		const FVector& FlankSeparationDir = FVector::ZeroVector);
 
 	/** Applies damage; returns true if this hit killed the enemy. */
 	bool ApplyDamage(float Amount, bool bIsHeadshot);
+
+	void ApplyKnockbackImpulse(const FVector& ImpulseCmPerSec);
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetKnockbackSpeedCm() const { return KnockbackVelocity.Size2D(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetAuraLightIntensity() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	bool IsEnraged() const { return bEnraged; }
@@ -141,6 +155,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Enemy")
 	TObjectPtr<UPoseableMeshComponent> EnemyMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Enemy")
+	TObjectPtr<UPointLightComponent> BossAuraLight;
+
 private:
 	void CaptureBaseBoneTransforms();
 	void ApplyProceduralRig(float DeltaSeconds, float HorizontalSpeedCm, const FVector& PlayerLocation);
@@ -155,6 +172,7 @@ private:
 	bool bDying = false;
 
 	FVector HomeLocation = FVector::ZeroVector;
+	FVector KnockbackVelocity = FVector::ZeroVector;
 	int32 SlotIndex = 0;
 	float MaxHP = 100.0f;
 	float CurrentHP = 100.0f;

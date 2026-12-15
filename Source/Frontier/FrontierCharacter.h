@@ -164,6 +164,12 @@ public:
 	FVector GetMuzzleWorldLocation() const;
 	void TriggerCameraFovPunch(float Degrees);
 
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Camera")
+	void TriggerCameraShake(float Strength);
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Camera")
+	float GetCameraShakeIntensity() const { return CameraShakeIntensity; }
+
 	// Round 2: Per-run Arena Vitals (non-progression, resets cleanly on every mode start)
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
 	void ResetArenaVitals();
@@ -327,6 +333,8 @@ private:
 	float GaitWeight = 0.0f;
 	float MuzzleFlashRemaining = 0.0f;
 	float CameraFovPunchDeg = 0.0f;
+	float CameraShakeIntensity = 0.0f;
+	float CameraShakePhase = 0.0f;
 
 	float CurrentHealth = MaxArenaHealth;
 	float CurrentShield = MaxArenaShield;

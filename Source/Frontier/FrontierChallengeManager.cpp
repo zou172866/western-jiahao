@@ -140,6 +140,8 @@ void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel,
 			const float FinalDmg = BlastDamage * Falloff;
 			const int32 DisplayDmg = FMath::RoundToInt(FinalDmg);
 			RunTotalDamage += FinalDmg;
+			const FVector BlastPushDir = (Enemy->GetBodyTargetWorld() - BlastCenter).GetSafeNormal2D();
+			Enemy->ApplyKnockbackImpulse(BlastPushDir * 960.0f);
 			const bool bKilled = Enemy->ApplyDamage(FinalDmg, false);
 			if (bKilled)
 			{
@@ -733,18 +735,42 @@ bool UFrontierChallengeManager::TickRun(
 	const bool bAllowEnemyAttacks = bPlayerVulnerable && !bEnemiesHiddenForAtlas;
 	bool bPlayerDiedThisTick = false;
 
-	for (AFrontierEnemyActor* Enemy : Enemies)
+	for (int32 idx = 0; idx < Enemies.Num(); ++idx)
 	{
+		AFrontierEnemyActor* Enemy = Enemies[idx];
 		if (!IsValid(Enemy) || !Enemy->IsEnemyActive())
 		{
 			continue;
 		}
+		FVector FlankSep = FVector::ZeroVector;
+		if (Enemy->IsEnemyAlive())
+		{
+			const FVector MyLoc = Enemy->GetActorLocation();
+			for (int32 j = 0; j < Enemies.Num(); ++j)
+			{
+				if (j == idx || !IsValid(Enemies[j]) || !Enemies[j]->IsEnemyAlive())
+				{
+					continue;
+				}
+				const FVector Diff2D(MyLoc.X - Enemies[j]->GetActorLocation().X, MyLoc.Y - Enemies[j]->GetActorLocation().Y, 0.0f);
+				const float Dist2D = Diff2D.Size();
+				if (Dist2D > 1.0f && Dist2D < 185.0f)
+				{
+					FlankSep += (Diff2D / Dist2D) * ((185.0f - Dist2D) / 185.0f);
+				}
+			}
+			FlankSep = FlankSep.GetClampedToMaxSize2D(1.0f);
+		}
 		FFrontierEnemyAttackEvent AttackEv;
-		Enemy->TickEnemy(DeltaSeconds, PlayerLocation, bAllowEnemyAttacks, &AttackEv);
+		Enemy->TickEnemy(DeltaSeconds, PlayerLocation, bAllowEnemyAttacks, &AttackEv, FlankSep);
 
 		if (Enemy->ConsumeJustEnraged())
 		{
 			ShowCombatBanner(TEXT("铜日统领 · 狂暴阶段！小心五连火球弹幕！"), 3.6f, true);
+			if (PlayerChar)
+			{
+				PlayerChar->TriggerCameraShake(1.0f);
+			}
 			if (AudioSynth)
 			{
 				AudioSynth->PlayCue(World, EFrontierSfxCue::NextWave, bMuted);
@@ -1392,6 +1418,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	if (HitBarrels.Num() > 0)
 	{
 		bAnyHit = true;
+		if (Shooter)
+		{
+			Shooter->TriggerCameraShake(1.1f);
+		}
 		for (AFrontierExplosiveBarrel* Barrel : HitBarrels)
 		{
 			DetonateBarrel(Barrel, bMuted, OutJustCompleted);
@@ -1450,6 +1480,12 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				}
 				const int32 DisplayDmg = FMath::RoundToInt(Ev.Damage * (Ev.bHeadshot ? 2.0f : 1.0f));
 				RunTotalDamage += static_cast<float>(DisplayDmg);
+				const FVector PushDir = (Ev.Enemy->GetActorLocation() - Eye).GetSafeNormal2D();
+				const float KnockSpeed = Spec.bIsExplosive ? 820.0f
+					: (ActiveWeaponId == EFrontierWeaponId::CoachShotgun ? 580.0f
+						: (ActiveWeaponId == EFrontierWeaponId::RailRifle ? 480.0f
+							: (Spec.bIsMelee ? 460.0f : 240.0f)));
+				Ev.Enemy->ApplyKnockbackImpulse(PushDir * KnockSpeed);
 				const bool bKilled = Ev.Enemy->ApplyDamage(Ev.Damage, Ev.bHeadshot);
 				if (bKilled)
 				{

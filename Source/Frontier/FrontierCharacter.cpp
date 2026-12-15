@@ -322,9 +322,18 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 			bJustRechargedShield = true;
 		}
 	}
+	CameraShakePhase += DtClamped * 54.0f;
+	CameraShakeIntensity = FMath::Max(0.0f, CameraShakeIntensity - DtClamped * 3.8f);
 	if (FirstPersonCamera)
 	{
-		FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, CurrentCameraOffsetZ));
+		FVector ShakeOffset = FVector::ZeroVector;
+		if (CameraShakeIntensity > 0.01f)
+		{
+			const float Amp = FMath::Min(3.4f, CameraShakeIntensity * 3.2f);
+			ShakeOffset.Y = FMath::Sin(CameraShakePhase) * Amp;
+			ShakeOffset.Z = FMath::Cos(CameraShakePhase * 1.37f) * Amp * 0.85f;
+		}
+		FirstPersonCamera->SetRelativeLocation(FVector(0.0f, ShakeOffset.Y, CurrentCameraOffsetZ + ShakeOffset.Z));
 	}
 
 	if (GetActorLocation().Z < CachedSpawnReference.Z - 2500.0f)
@@ -766,6 +775,11 @@ void AFrontierCharacter::TriggerCameraFovPunch(float Degrees)
 	CameraFovPunchDeg = FMath::Clamp(CameraFovPunchDeg + Degrees, -4.0f, 10.0f);
 }
 
+void AFrontierCharacter::TriggerCameraShake(float Strength)
+{
+	CameraShakeIntensity = FMath::Clamp(FMath::Max(CameraShakeIntensity, Strength), 0.0f, 1.35f);
+}
+
 void AFrontierCharacter::ResetArenaVitals()
 {
 	CurrentHealth = MaxArenaHealth;
@@ -794,6 +808,7 @@ bool AFrontierCharacter::ApplyArenaDamage(float Amount)
 	TimeSinceDamageSec = 0.0f;
 	HitFlashAlpha = 1.0f;
 	TriggerCameraFovPunch(-1.8f);
+	TriggerCameraShake(0.45f);
 
 	float Remaining = Amount;
 	if (CurrentShield > 0.0f)

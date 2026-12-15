@@ -1,6 +1,7 @@
 #include "FrontierEnemyActor.h"
 #include "Frontier.h"
 
+#include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -123,6 +124,15 @@ AFrontierEnemyActor::AFrontierEnemyActor()
 	EnemyMesh->SetCastShadow(true);
 	EnemyMesh->SetBoundsScale(2.0f);
 
+	BossAuraLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BossAuraLight"));
+	BossAuraLight->SetupAttachment(Root);
+	BossAuraLight->SetRelativeLocation(FVector(0.0f, 0.0f, 210.0f));
+	BossAuraLight->SetIntensityUnits(ELightUnits::Candelas);
+	BossAuraLight->SetIntensity(0.0f);
+	BossAuraLight->SetAttenuationRadius(640.0f);
+	BossAuraLight->SetCastShadows(false);
+	BossAuraLight->SetVisibility(false);
+
 	SetEnemyActive(false);
 }
 
@@ -159,6 +169,7 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 	AnimTime = static_cast<float>(InSlotIndex) * 1.13f;
 	StridePhase = static_cast<float>(InSlotIndex) * 1.7f;
 	HitFlinchAlpha = 0.0f;
+	KnockbackVelocity = FVector::ZeroVector;
 	AttackCooldownSec = 1.65f + static_cast<float>(InSlotIndex % 4) * 0.48f;
 	AttackTelegraphSec = 0.0f;
 	AttackTelegraphAlpha = 0.0f;
@@ -220,6 +231,12 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 		EnemyMesh->SetRelativeRotation(FRotator(0.0f, MeshYawOffset, 0.0f));
 	}
 	SetEnemyActive(true);
+	if (BossAuraLight)
+	{
+		BossAuraLight->SetVisibility(bIsBoss);
+		BossAuraLight->SetLightColor(FLinearColor(1.0f, 0.64f, 0.16f));
+		BossAuraLight->SetIntensity(bIsBoss ? 900.0f : 0.0f);
+	}
 }
 
 void AFrontierEnemyActor::CaptureBaseBoneTransforms()
@@ -248,6 +265,30 @@ void AFrontierEnemyActor::SetEnemyActive(bool bInActive)
 {
 	bEnemyActive = bInActive;
 	SetActorHiddenInGame(!bInActive);
+	if (BossAuraLight)
+	{
+		BossAuraLight->SetVisibility(bInActive && bIsBoss && !bDying);
+	}
+}
+
+void AFrontierEnemyActor::ApplyKnockbackImpulse(const FVector& ImpulseCmPerSec)
+{
+	if (!IsEnemyAlive())
+	{
+		return;
+	}
+	const float Resistance = bIsBoss ? 0.28f : (MaxHP >= 240.0f ? 0.55f : 1.0f);
+	KnockbackVelocity += FVector(ImpulseCmPerSec.X, ImpulseCmPerSec.Y, 0.0f) * Resistance;
+	const float Speed2D = KnockbackVelocity.Size2D();
+	if (Speed2D > 1100.0f)
+	{
+		KnockbackVelocity *= (1100.0f / Speed2D);
+	}
+}
+
+float AFrontierEnemyActor::GetAuraLightIntensity() const
+{
+	return (BossAuraLight && BossAuraLight->IsVisible()) ? BossAuraLight->Intensity : 0.0f;
 }
 
 void AFrontierEnemyActor::ApplyBoneDelta(FName BoneName, const FRotator& DeltaRot, const FVector& DeltaTranslation)
@@ -277,7 +318,12 @@ bool AFrontierEnemyActor::ConsumeJustEnraged()
 	return false;
 }
 
-void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLocation, bool bCanAttack, FFrontierEnemyAttackEvent* OutAttack)
+void AFrontierEnemyActor::TickEnemy(
+	float DeltaSeconds,
+	const FVector& PlayerLocation,
+	bool bCanAttack,
+	FFrontierEnemyAttackEvent* OutAttack,
+	const FVector& FlankSeparationDir)
 {
 	if (!bEnemyActive)
 	{
@@ -351,12 +397,19 @@ void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLoc
 			MoveDir = Tangent * StrafeSign;
 		}
 
-		if (!MoveDir.IsNearlyZero())
+		if (!MoveDir.IsNearlyZero() || !FlankSeparationDir.IsNearlyZero())
 		{
 			const float EnrageSpeedBoost = bEnraged ? 1.28f : 1.0f;
 			MoveSpeedUsed = Spec.MoveSpeedCm * EnrageSpeedBoost * (HitFlinchAlpha > 0.1f ? 0.45f : 1.0f);
-			CurLoc.X = FMath::Clamp(CurLoc.X + MoveDir.X * MoveSpeedUsed * Dt, -1420.0f, 1480.0f);
-			CurLoc.Y = FMath::Clamp(CurLoc.Y + MoveDir.Y * MoveSpeedUsed * Dt, -980.0f, 980.0f);
+			const FVector CombinedDir = (MoveDir + FlankSeparationDir * 0.65f).GetClampedToMaxSize2D(1.0f);
+			CurLoc.X = FMath::Clamp(CurLoc.X + CombinedDir.X * MoveSpeedUsed * Dt, -1420.0f, 1480.0f);
+			CurLoc.Y = FMath::Clamp(CurLoc.Y + CombinedDir.Y * MoveSpeedUsed * Dt, -980.0f, 980.0f);
+		}
+		if (!KnockbackVelocity.IsNearlyZero(1.0f))
+		{
+			CurLoc.X = FMath::Clamp(CurLoc.X + KnockbackVelocity.X * Dt, -1420.0f, 1480.0f);
+			CurLoc.Y = FMath::Clamp(CurLoc.Y + KnockbackVelocity.Y * Dt, -980.0f, 980.0f);
+			KnockbackVelocity *= FMath::Exp(-Dt * 7.5f);
 		}
 
 		FloorTraceCooldown -= Dt;
@@ -468,6 +521,23 @@ void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLoc
 	const float EnragePulse = bEnraged ? (0.025f * FMath::Sin(AnimTime * 9.0f)) : 0.0f;
 	const float HitPop = 1.0f + 0.05f * FMath::Sin(PI * HitFlinchAlpha) + 0.04f * AttackTelegraphAlpha + EnragePulse;
 	SetActorScale3D(FVector(BaseVisualScale * HitPop));
+
+	if (BossAuraLight && bIsBoss)
+	{
+		if (bEnraged)
+		{
+			const float Flare = 2200.0f + 750.0f * (0.5f + 0.5f * FMath::Sin(AnimTime * 8.5f));
+			BossAuraLight->SetLightColor(FLinearColor(1.0f, 0.22f, 0.05f));
+			BossAuraLight->SetIntensity(Flare);
+		}
+		else
+		{
+			const float Warm = 850.0f + 220.0f * (0.5f + 0.5f * FMath::Sin(AnimTime * 3.2f));
+			BossAuraLight->SetLightColor(FLinearColor(1.0f, 0.64f, 0.16f));
+			BossAuraLight->SetIntensity(Warm);
+		}
+		BossAuraLight->SetVisibility(true);
+	}
 
 	ApplyProceduralRig(Dt, MoveSpeedUsed, PlayerLocation);
 }
