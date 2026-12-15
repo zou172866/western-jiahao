@@ -21,7 +21,7 @@ AFrontierExplosiveBarrel::AFrontierExplosiveBarrel()
 	EmberLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("EmberLight"));
 	EmberLight->SetupAttachment(Root);
 	EmberLight->SetRelativeLocation(FVector(0.0f, 0.0f, 54.0f));
-	EmberLight->SetIntensityUnits(ELightUnits::Candelas);
+	EmberLight->SetIntensityUnits(ELightUnits::Lumens);
 	EmberLight->SetLightColor(FLinearColor(1.0f, 0.30f, 0.06f));
 	EmberLight->SetIntensity(220.0f);
 	EmberLight->SetAttenuationRadius(260.0f);

@@ -227,6 +227,96 @@ void AFrontierCombatVfx::BuildStarBurstMesh(float ScaleCm, const FLinearColor& C
 	}
 }
 
+void AFrontierCombatVfx::BuildShellCasingMesh(const FLinearColor& Color)
+{
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+
+	constexpr int32 Sides = 6;
+	constexpr float HalfLen = 2.8f;
+	constexpr float Radius = 0.85f;
+	const FLinearColor RimCol(Color.R * 0.65f, Color.G * 0.58f, Color.B * 0.35f, 1.0f);
+
+	for (int32 i = 0; i <= Sides; ++i)
+	{
+		const float Ang = 2.0f * PI * static_cast<float>(i) / static_cast<float>(Sides);
+		const FVector Radial(0.0f, FMath::Cos(Ang), FMath::Sin(Ang));
+		Verts.Add(FVector(-HalfLen, Radial.Y * Radius, Radial.Z * Radius));
+		Normals.Add(Radial);
+		Colors.Add(RimCol);
+
+		Verts.Add(FVector(HalfLen, Radial.Y * Radius * 0.88f, Radial.Z * Radius * 0.88f));
+		Normals.Add(Radial);
+		Colors.Add(Color);
+	}
+	for (int32 i = 0; i < Sides; ++i)
+	{
+		const int32 A = i * 2;
+		const int32 B = A + 1;
+		const int32 C = A + 2;
+		const int32 D = A + 3;
+		Tris.Add(A); Tris.Add(C); Tris.Add(B);
+		Tris.Add(B); Tris.Add(C); Tris.Add(D);
+	}
+
+	MeshComp->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, Tangents, false);
+	if (UMaterialInterface* Mat = ResolveVfxMaterial())
+	{
+		MeshComp->SetMaterial(0, Mat);
+	}
+}
+
+void AFrontierCombatVfx::BuildRingMesh(float BaseRadiusCm, const FLinearColor& Color)
+{
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+
+	constexpr int32 Segs = 28;
+	const float InnerR = BaseRadiusCm * 0.90f;
+	const float OuterR = BaseRadiusCm * 1.05f;
+	const FLinearColor CoreCol(Color.R * 0.40f, Color.G * 0.36f, Color.B * 0.24f, 1.0f);
+	const FLinearColor OuterCol(Color.R * 0.04f, Color.G * 0.03f, Color.B * 0.02f, 1.0f);
+
+	for (int32 s = 0; s <= Segs; ++s)
+	{
+		const float Theta = 2.0f * PI * static_cast<float>(s) / static_cast<float>(Segs);
+		const FVector Radial(FMath::Cos(Theta), FMath::Sin(Theta), 0.0f);
+		Verts.Add(Radial * InnerR);
+		Normals.Add(FVector::UpVector);
+		Colors.Add(CoreCol);
+
+		Verts.Add(Radial * OuterR);
+		Normals.Add(FVector::UpVector);
+		Colors.Add(OuterCol);
+	}
+	for (int32 s = 0; s < Segs; ++s)
+	{
+		const int32 A = s * 2;
+		const int32 B = A + 1;
+		const int32 C = A + 2;
+		const int32 D = A + 3;
+		// Double-sided flat ring so visible from above or below
+		Tris.Add(A); Tris.Add(B); Tris.Add(C);
+		Tris.Add(B); Tris.Add(D); Tris.Add(C);
+		Tris.Add(A); Tris.Add(C); Tris.Add(B);
+		Tris.Add(B); Tris.Add(C); Tris.Add(D);
+	}
+
+	MeshComp->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, Tangents, false);
+	if (UMaterialInterface* Mat = ResolveVfxMaterial())
+	{
+		MeshComp->SetMaterial(0, Mat);
+	}
+}
+
 AFrontierCombatVfx* AFrontierCombatVfx::SpawnTracer(
 	UWorld* World,
 	const FVector& StartWorld,
@@ -281,9 +371,10 @@ AFrontierCombatVfx* AFrontierCombatVfx::SpawnExplosion(
 	Vfx->SetActorScale3D(FVector(0.25f));
 	if (Vfx->FlashLight)
 	{
-		Vfx->BaseLightIntensity = 4200.0f;
+		Vfx->BaseLightIntensity = 240.0f;
 		Vfx->FlashLight->SetLightColor(Color);
-		Vfx->FlashLight->SetAttenuationRadius(FMath::Max(700.0f, MaxRadiusCm * 2.2f));
+		Vfx->FlashLight->SetSourceRadius(75.0f);
+		Vfx->FlashLight->SetAttenuationRadius(FMath::Max(650.0f, MaxRadiusCm * 2.0f));
 		Vfx->FlashLight->SetIntensity(Vfx->BaseLightIntensity);
 		Vfx->FlashLight->SetVisibility(true);
 	}
@@ -315,9 +406,74 @@ AFrontierCombatVfx* AFrontierCombatVfx::SpawnImpactSpark(
 	Vfx->BuildStarBurstMesh(ScaleCm, Color);
 	if (Vfx->FlashLight)
 	{
-		Vfx->BaseLightIntensity = 850.0f;
+		Vfx->BaseLightIntensity = 24.0f;
 		Vfx->FlashLight->SetLightColor(Color);
-		Vfx->FlashLight->SetAttenuationRadius(320.0f);
+		Vfx->FlashLight->SetSourceRadius(25.0f);
+		Vfx->FlashLight->SetAttenuationRadius(220.0f);
+		Vfx->FlashLight->SetIntensity(Vfx->BaseLightIntensity);
+		Vfx->FlashLight->SetVisibility(true);
+	}
+	return Vfx;
+}
+
+AFrontierCombatVfx* AFrontierCombatVfx::SpawnShellEject(
+	UWorld* World,
+	const FVector& SpawnWorld,
+	const FVector& InitialVelocityCmPerSec,
+	const FLinearColor& Color,
+	float LifeSec)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AFrontierCombatVfx* Vfx = World->SpawnActor<AFrontierCombatVfx>(SpawnWorld, FRotator::ZeroRotator, Params);
+	if (!Vfx)
+	{
+		return nullptr;
+	}
+	Vfx->Style = EFrontierVfxStyle::ShellCasing;
+	Vfx->MaxLifeSec = FMath::Max(0.15f, LifeSec);
+	Vfx->BallisticVelocity = InitialVelocityCmPerSec;
+	Vfx->BuildShellCasingMesh(Color);
+	return Vfx;
+}
+
+AFrontierCombatVfx* AFrontierCombatVfx::SpawnShockwaveRing(
+	UWorld* World,
+	const FVector& CenterWorld,
+	float MaxRadiusCm,
+	const FLinearColor& Color,
+	float LifeSec)
+{
+	if (!World)
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AFrontierCombatVfx* Vfx = World->SpawnActor<AFrontierCombatVfx>(CenterWorld, FRotator::ZeroRotator, Params);
+	if (!Vfx)
+	{
+		return nullptr;
+	}
+	Vfx->Style = EFrontierVfxStyle::ShockwaveRing;
+	Vfx->MaxLifeSec = FMath::Max(0.14f, LifeSec);
+	Vfx->TargetScale = FMath::Clamp(MaxRadiusCm / 80.0f, 0.75f, 8.0f);
+	Vfx->BuildRingMesh(80.0f, Color);
+	Vfx->SetActorScale3D(FVector(0.22f, 0.22f, 1.0f));
+	if (Vfx->FlashLight)
+	{
+		Vfx->BaseLightIntensity = 18.0f;
+		Vfx->FlashLight->SetLightColor(Color);
+		Vfx->FlashLight->SetSourceRadius(45.0f);
+		Vfx->FlashLight->SetAttenuationRadius(FMath::Max(280.0f, MaxRadiusCm * 1.5f));
 		Vfx->FlashLight->SetIntensity(Vfx->BaseLightIntensity);
 		Vfx->FlashLight->SetVisibility(true);
 	}
@@ -361,6 +517,21 @@ void AFrontierCombatVfx::Tick(float DeltaSeconds)
 		const float Pop = FMath::Sin(PI * U);
 		SetActorScale3D(FVector(0.35f + 1.15f * Pop));
 		AddActorLocalRotation(FRotator(DeltaSeconds * 240.0f, DeltaSeconds * 320.0f, 0.0f));
+	}
+	else if (Style == EFrontierVfxStyle::ShellCasing)
+	{
+		BallisticVelocity.Z -= 980.0f * DeltaSeconds;
+		SetActorLocation(GetActorLocation() + BallisticVelocity * DeltaSeconds);
+		AddActorLocalRotation(FRotator(DeltaSeconds * 960.0f, DeltaSeconds * 540.0f, DeltaSeconds * 720.0f));
+		const float Shrink = (U > 0.72f) ? FMath::Clamp(1.0f - (U - 0.72f) / 0.28f, 0.05f, 1.0f) : 1.0f;
+		SetActorScale3D(FVector(Shrink));
+	}
+	else if (Style == EFrontierVfxStyle::ShockwaveRing)
+	{
+		const float Expand = FMath::InterpEaseOut(0.22f, TargetScale, U, 2.4f);
+		const float FadeZ = (U > 0.78f) ? FMath::Clamp(1.0f - (U - 0.78f) / 0.22f, 0.05f, 1.0f) : 1.0f;
+		SetActorScale3D(FVector(Expand, Expand, FadeZ));
+		AddActorLocalRotation(FRotator(0.0f, DeltaSeconds * 140.0f, 0.0f));
 	}
 
 	if (FlashLight && BaseLightIntensity > 0.0f)

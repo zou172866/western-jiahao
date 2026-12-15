@@ -126,10 +126,11 @@ AFrontierEnemyActor::AFrontierEnemyActor()
 
 	BossAuraLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BossAuraLight"));
 	BossAuraLight->SetupAttachment(Root);
-	BossAuraLight->SetRelativeLocation(FVector(0.0f, 0.0f, 210.0f));
-	BossAuraLight->SetIntensityUnits(ELightUnits::Candelas);
+	BossAuraLight->SetRelativeLocation(FVector(-35.0f, 0.0f, 320.0f));
+	BossAuraLight->SetIntensityUnits(ELightUnits::Lumens);
 	BossAuraLight->SetIntensity(0.0f);
-	BossAuraLight->SetAttenuationRadius(640.0f);
+	BossAuraLight->SetSourceRadius(95.0f);
+	BossAuraLight->SetAttenuationRadius(680.0f);
 	BossAuraLight->SetCastShadows(false);
 	BossAuraLight->SetVisibility(false);
 
@@ -169,6 +170,7 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 	AnimTime = static_cast<float>(InSlotIndex) * 1.13f;
 	StridePhase = static_cast<float>(InSlotIndex) * 1.7f;
 	HitFlinchAlpha = 0.0f;
+	HeadshotStaggerAlpha = 0.0f;
 	KnockbackVelocity = FVector::ZeroVector;
 	AttackCooldownSec = 1.65f + static_cast<float>(InSlotIndex % 4) * 0.48f;
 	AttackTelegraphSec = 0.0f;
@@ -333,6 +335,7 @@ void AFrontierEnemyActor::TickEnemy(
 	const float Dt = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
 	AnimTime += Dt;
 	HitFlinchAlpha = FMath::Max(0.0f, HitFlinchAlpha - Dt * 4.2f);
+	HeadshotStaggerAlpha = FMath::Max(0.0f, HeadshotStaggerAlpha - Dt * 2.6f);
 
 	if (bDying)
 	{
@@ -526,13 +529,13 @@ void AFrontierEnemyActor::TickEnemy(
 	{
 		if (bEnraged)
 		{
-			const float Flare = 2200.0f + 750.0f * (0.5f + 0.5f * FMath::Sin(AnimTime * 8.5f));
+			const float Flare = 1950.0f + 550.0f * (0.5f + 0.5f * FMath::Sin(AnimTime * 8.5f));
 			BossAuraLight->SetLightColor(FLinearColor(1.0f, 0.22f, 0.05f));
 			BossAuraLight->SetIntensity(Flare);
 		}
 		else
 		{
-			const float Warm = 850.0f + 220.0f * (0.5f + 0.5f * FMath::Sin(AnimTime * 3.2f));
+			const float Warm = 680.0f + 160.0f * (0.5f + 0.5f * FMath::Sin(AnimTime * 3.2f));
 			BossAuraLight->SetLightColor(FLinearColor(1.0f, 0.64f, 0.16f));
 			BossAuraLight->SetIntensity(Warm);
 		}
@@ -559,13 +562,15 @@ void AFrontierEnemyActor::ApplyProceduralRig(float DeltaSeconds, float Horizonta
 		const float LegSwing = (bIsBoss ? 19.0f : 26.0f) * S * FMath::Min(1.0f, StrideNorm);
 		const float ArmSwing = (bIsBoss ? 16.0f : 22.0f) * S;
 		const float BobZ = FMath::Abs(S) * (bIsBoss ? 6.5f : 8.5f);
-		const float FlinchPitch = -16.0f * HitFlinchAlpha;
+		const float FlinchPitch = -16.0f * HitFlinchAlpha - 14.0f * HeadshotStaggerAlpha;
+		const float HeadSnapPitch = -34.0f * HeadshotStaggerAlpha;
+		const float HeadSnapYaw = ((SlotIndex % 2) == 0 ? 18.0f : -18.0f) * HeadshotStaggerAlpha;
 
-		LastProceduralBoneAngleDeg = FMath::Abs(LegSwing) + FMath::Abs(ArmSwing);
+		LastProceduralBoneAngleDeg = FMath::Abs(LegSwing) + FMath::Abs(ArmSwing) + FMath::Abs(HeadSnapPitch);
 
 		ApplyBoneDelta(FName(TEXT("Pelvis")), FRotator(FlinchPitch * 0.4f, S * 5.0f, C * 3.0f), FVector(0.0f, 0.0f, BobZ));
 		ApplyBoneDelta(FName(TEXT("Chest")), FRotator(FlinchPitch, -S * 7.5f, 0.0f));
-		ApplyBoneDelta(FName(TEXT("Head")), FRotator(FlinchPitch * 0.6f + 4.0f * C, S * 8.0f, 0.0f));
+		ApplyBoneDelta(FName(TEXT("Head")), FRotator(FlinchPitch * 0.6f + HeadSnapPitch + 4.0f * C, S * 8.0f + HeadSnapYaw, 0.0f));
 
 		ApplyBoneDelta(FName(TEXT("LeftThigh")), FRotator(LegSwing, 0.0f, 0.0f));
 		ApplyBoneDelta(FName(TEXT("RightThigh")), FRotator(-LegSwing, 0.0f, 0.0f));
@@ -631,6 +636,15 @@ bool AFrontierEnemyActor::ApplyDamage(float Amount, bool bIsHeadshot)
 	const float FinalDmg = FMath::Max(1.0f, Amount * (bIsHeadshot ? 2.0f : 1.0f));
 	CurrentHP = FMath::Max(0.0f, CurrentHP - FinalDmg);
 	HitFlinchAlpha = 1.0f;
+	if (bIsHeadshot)
+	{
+		HeadshotStaggerAlpha = 1.0f;
+		// Precision headshots stagger enemy attack windups
+		if (AttackTelegraphSec > 0.0f)
+		{
+			AttackTelegraphSec = FMath::Min(0.62f, AttackTelegraphSec + 0.24f);
+		}
+	}
 
 	if (bIsBoss && !bEnraged && CurrentHP > 0.0f && CurrentHP <= MaxHP * 0.5f)
 	{

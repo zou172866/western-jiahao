@@ -86,6 +86,12 @@ public:
 	int32 GetVfxSpawnCount() const { return VfxSpawnCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetShellEjectsSpawnedCount() const { return ShellEjectsSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetDeathBurstsSpawnedCount() const { return DeathBurstsSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveDamagePopupCount() const { return DamagePopups.Num(); }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -227,6 +233,8 @@ private:
 	int32 ShotSeed = 1895;
 	int32 LastShotHeadshots = 0;
 	int32 VfxSpawnCount = 0;
+	int32 ShellEjectsSpawnedCount = 0;
+	int32 DeathBurstsSpawnedCount = 0;
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
 	int32 BarrelDetonationsCount = 0;

@@ -864,7 +864,7 @@ void AFrontierCharacter::TriggerWeaponRecoil()
 		if (MuzzleFlashLight)
 		{
 			MuzzleFlashLight->SetLightColor(FLinearColor(1.0f, 0.42f, 0.10f));
-			MuzzleFlashLight->SetIntensity(2600.0f);
+			MuzzleFlashLight->SetIntensity(95.0f);
 			MuzzleFlashLight->SetVisibility(true);
 		}
 	}
@@ -878,7 +878,7 @@ void AFrontierCharacter::TriggerWeaponRecoil()
 				? FLinearColor(0.35f, 0.90f, 1.0f)
 				: FLinearColor(1.0f, 0.72f, 0.28f);
 			MuzzleFlashLight->SetLightColor(FlashCol);
-			MuzzleFlashLight->SetIntensity(1850.0f * FMath::Clamp(Spec.RecoilScale, 0.5f, 1.4f));
+			MuzzleFlashLight->SetIntensity(65.0f * FMath::Clamp(Spec.RecoilScale, 0.5f, 1.4f));
 			MuzzleFlashLight->SetVisibility(true);
 		}
 	}
@@ -989,7 +989,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		if (MuzzleFlashLight)
 		{
 			const float Alpha = FMath::Clamp(MuzzleFlashRemaining / 0.075f, 0.0f, 1.0f);
-			MuzzleFlashLight->SetIntensity(1850.0f * Alpha * Alpha);
+			MuzzleFlashLight->SetIntensity(65.0f * Alpha * Alpha);
 			MuzzleFlashLight->SetVisibility(MuzzleFlashRemaining > 0.0f);
 		}
 	}
@@ -1048,6 +1048,9 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 			InspectRoll = 22.0f * Env;
 		}
 
+		const float DrawRollDeg = (EquippedWeaponId == EFrontierWeaponId::Revolver || EquippedWeaponId == EFrontierWeaponId::Knife)
+			? (24.0f * DrawDip)
+			: (-10.0f * DrawDip);
 		const FVector LocalPos(
 			22.2f + AdsShiftX - KickBack,
 			14.8f + AdsShiftY + SwayRight + GatlingRumble * 0.25f,
@@ -1055,7 +1058,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		const FRotator LocalRot(
 			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip + InspectPitch,
 			-7.9f + InspectYaw,
-			-17.8f * Dip + InspectRoll - 10.5f * SlideRollAlpha + GatlingRumble);
+			-17.8f * Dip + InspectRoll + DrawRollDeg - 10.5f * SlideRollAlpha + GatlingRumble);
 
 		WeaponPivot->SetRelativeLocation(LocalPos);
 		WeaponPivot->SetRelativeRotation(LocalRot);

@@ -20,7 +20,7 @@ AFrontierProjectileActor::AFrontierProjectileActor()
 
 	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
 	GlowLight->SetupAttachment(Root);
-	GlowLight->SetIntensityUnits(ELightUnits::Candelas);
+	GlowLight->SetIntensityUnits(ELightUnits::Lumens);
 	GlowLight->SetIntensity(380.0f);
 	GlowLight->SetAttenuationRadius(260.0f);
 	GlowLight->SetCastShadows(false);

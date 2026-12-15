@@ -148,6 +148,16 @@ void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel,
 			{
 				++KilledEnemies;
 				MaybeSpawnEnemyDrop(Enemy, nullptr);
+				if (World && AFrontierCombatVfx::SpawnShockwaveRing(
+					World,
+					Enemy->GetActorLocation() + FVector(0.0f, 0.0f, 22.0f),
+					Enemy->IsBossEnemy() ? 240.0f : 125.0f,
+					FLinearColor(1.0f, 0.44f, 0.12f, 1.0f),
+					0.34f))
+				{
+					++VfxSpawnCount;
+					++DeathBurstsSpawnedCount;
+				}
 				if (bChallengeMode && IsEnemyWaveTrack())
 				{
 					Cleared = FMath::Min(Goal, Cleared + 1);
@@ -677,7 +687,7 @@ void UFrontierChallengeManager::SetActiveWeapon(EFrontierWeaponId InWeaponId)
 
 	ActiveWeaponId = InWeaponId;
 	ReloadRemaining = 0.0f;
-	CooldownRemaining = FMath::Max(CooldownRemaining, 0.14f);
+	CooldownRemaining = 0.14f;
 
 	const FFrontierWeaponSpec& NewSpec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
 	ActiveReloadTotal = FMath::Max(0.25f, NewSpec.ReloadDurationSec * TemporaryReloadScale);
@@ -1323,6 +1333,35 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 		const float TracerRadius = bIsRail ? 1.55f : (ActiveWeaponId == EFrontierWeaponId::AWM ? 0.92f : 0.62f);
 		const float TracerLife = bIsRail ? 0.24f : 0.14f;
 
+		// Eject spinning brass shell casing(s) on ballistic firearms, or cyan vent spark on RailRifle
+		if (World)
+		{
+			const FVector EjectOrigin = Eye + AimDir * 44.0f + RightAxis * 19.0f - UpAxis * 10.0f;
+			if (bIsRail)
+			{
+				if (AFrontierCombatVfx::SpawnImpactSpark(World, MuzzlePos + RightAxis * 8.0f, FLinearColor(0.18f, 0.90f, 1.0f, 1.0f), 16.0f, 0.14f))
+				{
+					++VfxSpawnCount;
+				}
+			}
+			else if (ActiveWeaponId != EFrontierWeaponId::Gatling || (Attempts % 2) == 0)
+			{
+				const int32 ShellCount = (ActiveWeaponId == EFrontierWeaponId::CoachShotgun) ? 2 : 1;
+				for (int32 s = 0; s < ShellCount; ++s)
+				{
+					const FVector ShellVel = RightAxis * (155.0f + s * 42.0f) + UpAxis * (115.0f + s * 28.0f) - AimDir * 28.0f;
+					const FLinearColor ShellCol = (ActiveWeaponId == EFrontierWeaponId::CoachShotgun)
+						? FLinearColor(0.95f, 0.24f, 0.12f, 1.0f)
+						: FLinearColor(1.0f, 0.78f, 0.26f, 1.0f);
+					if (AFrontierCombatVfx::SpawnShellEject(World, EjectOrigin + RightAxis * (s * 4.0f), ShellVel, ShellCol, 0.42f))
+					{
+						++VfxSpawnCount;
+						++ShellEjectsSpawnedCount;
+					}
+				}
+			}
+		}
+
 		for (int32 p = 0; p < Pellets; ++p)
 		{
 			FVector RayDir = AimDir;
@@ -1599,6 +1638,20 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					bAnyKill = true;
 					++EnemiesKilledNow;
 					MaybeSpawnEnemyDrop(Ev.Enemy, Shooter);
+					if (World)
+					{
+						const FLinearColor RingCol = Ev.Enemy->IsBossEnemy()
+							? FLinearColor(1.0f, 0.28f, 0.08f, 1.0f)
+							: (Ev.bHeadshot
+								? FLinearColor(1.0f, 0.88f, 0.22f, 1.0f)
+								: FLinearColor(1.0f, 0.56f, 0.16f, 1.0f));
+						const float RingRadius = Ev.Enemy->IsBossEnemy() ? 260.0f : (Ev.bHeadshot ? 145.0f : 115.0f);
+						if (AFrontierCombatVfx::SpawnShockwaveRing(World, Ev.Enemy->GetActorLocation() + FVector(0.0f, 0.0f, 22.0f), RingRadius, RingCol, 0.34f))
+						{
+							++VfxSpawnCount;
+							++DeathBurstsSpawnedCount;
+						}
+					}
 				}
 				const FVector SparkPos = Ev.HitPoint.IsNearlyZero() ? Ev.Enemy->GetBodyTargetWorld() : Ev.HitPoint;
 				if (World)

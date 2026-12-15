@@ -14,6 +14,8 @@ enum class EFrontierVfxStyle : uint8
 	TracerBeam,
 	ExplosionSphere,
 	ImpactStar,
+	ShellCasing,
+	ShockwaveRing,
 };
 
 /**
@@ -52,6 +54,20 @@ public:
 		float ScaleCm = 24.0f,
 		float LifeSec = 0.18f);
 
+	static AFrontierCombatVfx* SpawnShellEject(
+		UWorld* World,
+		const FVector& SpawnWorld,
+		const FVector& InitialVelocityCmPerSec,
+		const FLinearColor& Color = FLinearColor(1.0f, 0.76f, 0.28f, 1.0f),
+		float LifeSec = 0.42f);
+
+	static AFrontierCombatVfx* SpawnShockwaveRing(
+		UWorld* World,
+		const FVector& CenterWorld,
+		float MaxRadiusCm = 140.0f,
+		const FLinearColor& Color = FLinearColor(1.0f, 0.72f, 0.22f, 1.0f),
+		float LifeSec = 0.34f);
+
 	static UMaterialInterface* ResolveVfxMaterial();
 
 protected:
@@ -65,10 +81,13 @@ private:
 	void BuildBeamMesh(const FVector& LocalEnd, float RadiusCm, const FLinearColor& Color);
 	void BuildOctaSphereMesh(float RadiusCm, const FLinearColor& Color);
 	void BuildStarBurstMesh(float ScaleCm, const FLinearColor& Color);
+	void BuildShellCasingMesh(const FLinearColor& Color);
+	void BuildRingMesh(float BaseRadiusCm, const FLinearColor& Color);
 
 	EFrontierVfxStyle Style = EFrontierVfxStyle::TracerBeam;
 	float ElapsedSec = 0.0f;
 	float MaxLifeSec = 0.15f;
 	float BaseLightIntensity = 0.0f;
 	float TargetScale = 1.0f;
+	FVector BallisticVelocity = FVector::ZeroVector;
 };

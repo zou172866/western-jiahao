@@ -196,7 +196,7 @@ AActor* UFrontierPropManager::SpawnWorldDecor(
 			UPointLightComponent* WarmLight = NewObject<UPointLightComponent>(Decor, TEXT("LanternGlow"));
 			WarmLight->SetupAttachment(MeshComp);
 			WarmLight->SetRelativeLocation(FVector(0.0f, 0.0f, 65.0f));
-			WarmLight->SetIntensityUnits(ELightUnits::Candelas);
+			WarmLight->SetIntensityUnits(ELightUnits::Lumens);
 			WarmLight->SetLightColor(FLinearColor(1.0f, 0.66f, 0.24f));
 			WarmLight->SetIntensity(520.0f);
 			WarmLight->SetAttenuationRadius(520.0f);

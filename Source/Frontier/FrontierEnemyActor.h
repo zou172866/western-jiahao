@@ -145,6 +145,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	float GetLastProceduralBoneAngleDeg() const { return LastProceduralBoneAngleDeg; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetHeadshotStaggerAlpha() const { return HeadshotStaggerAlpha; }
+
 	FVector GetBodyTargetWorld() const;
 	FVector GetHeadTargetWorld() const;
 	FVector GetMarkerAnchorWorld() const;
@@ -179,6 +182,7 @@ private:
 	float AnimTime = 0.0f;
 	float StridePhase = 0.0f;
 	float HitFlinchAlpha = 0.0f;
+	float HeadshotStaggerAlpha = 0.0f;
 	float AttackCooldownSec = 1.8f;
 	float AttackTelegraphSec = 0.0f;
 	float AttackTelegraphAlpha = 0.0f;
