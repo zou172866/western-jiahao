@@ -940,6 +940,16 @@ bool UFrontierChallengeManager::TickRun(
 			}
 		}
 
+		if (AttackEv.bTelegraphStarted && bAllowEnemyAttacks && World)
+		{
+			const float GlintScale = Enemy->IsBossEnemy() ? 38.0f : 24.0f;
+			if (AFrontierCombatVfx::SpawnImpactSpark(World, AttackEv.Origin, AttackEv.Color, GlintScale, 0.28f))
+			{
+				++VfxSpawnCount;
+				++TelegraphGlintsSpawnedCount;
+			}
+		}
+
 		if (AttackEv.bTriggered && bAllowEnemyAttacks)
 		{
 			if (AttackEv.bShockwaveSlam)
@@ -1932,6 +1942,7 @@ void UFrontierChallengeManager::CollectScreenMarkers(
 			Marker.bIsEnemy = true;
 			Marker.bIsBoss = Enemy->IsBossEnemy();
 			Marker.HealthFraction = Enemy->GetHealthFraction();
+			Marker.bTelegraphing = Enemy->IsTelegraphingAttack();
 			OutMarkers.Add(Marker);
 		}
 	}

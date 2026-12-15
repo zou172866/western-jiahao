@@ -528,6 +528,12 @@ void AFrontierEnemyActor::TickEnemy(
 			if (AttackCooldownSec <= 0.0f && DistToPlayer <= EffectiveRange)
 			{
 				AttackTelegraphSec = 0.42f;
+				const bool bCyanWarn = (EnemyKind == EFrontierEnemyKind::Weaver || EnemyKind == EFrontierEnemyKind::Prism || bAerial);
+				OutAttack->bTelegraphStarted = true;
+				OutAttack->Origin = GetBodyTargetWorld() + FVector(0.0f, 0.0f, bIsBoss ? 48.0f : 22.0f);
+				OutAttack->Color = bCyanWarn
+					? FLinearColor(0.20f, 0.90f, 1.0f, 1.0f)
+					: FLinearColor(1.0f, 0.42f, 0.10f, 1.0f);
 			}
 		}
 	}

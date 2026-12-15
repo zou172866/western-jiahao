@@ -2074,12 +2074,28 @@ int32 SFrontierOverlayWidget::OnPaint(
 				}
 				if (Marker.bIsEnemy)
 				{
+					if (Marker.bTelegraphing)
+					{
+						const FVector2D WarnPos(LocalPos.X - 11.0f, LocalPos.Y - (Marker.bIsBoss ? 22.0f : 26.0f));
+						FSlateDrawElement::MakeBox(
+							OutDrawElements, LayerId,
+							AllottedGeometry.ToPaintGeometry(FVector2D(22.0f, 16.0f), FSlateLayoutTransform(WarnPos)),
+							WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.76f, 0.16f, 0.08f, 0.92f));
+						FSlateDrawElement::MakeText(
+							OutDrawElements, LayerId + 1,
+							AllottedGeometry.ToPaintGeometry(FVector2D(22.0f, 16.0f), FSlateLayoutTransform(WarnPos + FVector2D(5.5f, -0.5f))),
+							TEXT("!"), MakeFont(12.0f, true), ESlateDrawEffect::None, FrontierPalette::Gold);
+					}
 					if (Marker.bIsBoss)
 					{
 						continue; // Boss has dedicated top-center Boss HP bar
 					}
-					const float BarW = 48.0f;
-					const float BarH = 5.0f;
+					const float BarW = 50.0f;
+					const float BarH = 5.5f;
+					const float HpFrac = FMath::Clamp(Marker.HealthFraction, 0.0f, 1.0f);
+					const FLinearColor FillCol = (HpFrac <= 0.35f)
+						? FLinearColor(1.0f, 0.22f, 0.14f, 0.98f)
+						: FLinearColor(0.92f, 0.44f, 0.18f, 0.96f);
 					const FVector2D TopLeft(LocalPos.X - BarW * 0.5f, LocalPos.Y - BarH);
 					FSlateDrawElement::MakeBox(
 						OutDrawElements, LayerId,
@@ -2087,8 +2103,8 @@ int32 SFrontierOverlayWidget::OnPaint(
 						WhiteBrush, ESlateDrawEffect::None, FrontierPalette::Ink);
 					FSlateDrawElement::MakeBox(
 						OutDrawElements, LayerId + 1,
-						AllottedGeometry.ToPaintGeometry(FVector2D(BarW * FMath::Clamp(Marker.HealthFraction, 0.0f, 1.0f), BarH), FSlateLayoutTransform(TopLeft)),
-						WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.88f, 0.24f, 0.16f, 0.96f));
+						AllottedGeometry.ToPaintGeometry(FVector2D(BarW * HpFrac, BarH), FSlateLayoutTransform(TopLeft)),
+						WhiteBrush, ESlateDrawEffect::None, FillCol);
 				}
 				else
 				{
@@ -2107,6 +2123,15 @@ int32 SFrontierOverlayWidget::OnPaint(
 			DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, LocalPos, 15.0f, FrontierPalette::Ink, 4.0f);
 			DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, LocalPos, 13.0f, FrontierPalette::Aqua, 2.4f);
 			DrawDiamondOutline(OutDrawElements, LayerId + 2, AllottedGeometry, LocalPos, 6.0f, FrontierPalette::Gold, 1.8f);
+			const FVector2D TagPos(LocalPos.X - 18.0f, LocalPos.Y + 18.0f);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, LayerId + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(36.0f, 18.0f), FSlateLayoutTransform(TagPos)),
+				WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.05f, 0.035f, 0.025f, 0.88f));
+			FSlateDrawElement::MakeText(
+				OutDrawElements, LayerId + 2,
+				AllottedGeometry.ToPaintGeometry(FVector2D(36.0f, 18.0f), FSlateLayoutTransform(TagPos + FVector2D(7.0f, 1.0f))),
+				TEXT("[Q]"), MakeFont(11.0f, true), ESlateDrawEffect::None, FrontierPalette::Aqua);
 			LayerId += 3;
 		}
 

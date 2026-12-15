@@ -95,6 +95,9 @@ public:
 	int32 GetBossSlamsTriggeredCount() const { return BossSlamsTriggeredCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetTelegraphGlintsSpawnedCount() const { return TelegraphGlintsSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveKillFeedCount() const { return KillFeed.Num(); }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -253,6 +256,7 @@ private:
 	int32 ShellEjectsSpawnedCount = 0;
 	int32 DeathBurstsSpawnedCount = 0;
 	int32 BossSlamsTriggeredCount = 0;
+	int32 TelegraphGlintsSpawnedCount = 0;
 	int32 ShrineTrialsCompletedCount = 0;
 	bool bActiveShrineTrial = false;
 	bool bActiveShrineWasBoss = false;

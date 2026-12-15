@@ -55,6 +55,9 @@ struct FFrontierDroneScreenMarker
 
 	UPROPERTY(BlueprintReadOnly, Category = "Frontier|HUD")
 	float HealthFraction = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Frontier|HUD")
+	bool bTelegraphing = false;
 };
 
 struct FFrontierDamagePopup

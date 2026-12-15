@@ -40,6 +40,7 @@ enum class EFrontierEnemyRig : uint8
 struct FFrontierEnemyAttackEvent
 {
 	bool bTriggered = false;
+	bool bTelegraphStarted = false;
 	bool bMelee = false;
 	bool bShockwaveSlam = false;
 	float SlamRadiusCm = 0.0f;
@@ -149,6 +150,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	float GetHeadshotStaggerAlpha() const { return HeadshotStaggerAlpha; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	bool IsTelegraphingAttack() const { return AttackTelegraphSec > 0.0f; }
 
 	FVector GetBodyTargetWorld() const;
 	FVector GetHeadTargetWorld() const;
