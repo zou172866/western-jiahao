@@ -231,13 +231,19 @@ void AFrontierAtlasWorld::EnsureCatalogLoaded()
 bool AFrontierAtlasWorld::LoadKgm1FileIntoSection(const FString& FileName, int32 SectionIndex, int32& OutTriangles)
 {
 	OutTriangles = 0;
-	const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Frontier/Atlas") / FileName);
-	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *FullPath))
+	const TArray<uint8>* Cached = CachedBinBytes.Find(FileName);
+	if (!Cached)
 	{
-		UE_LOG(LogFrontier, Warning, TEXT("Atlas bin missing: %s"), *FullPath);
-		return false;
+		const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Frontier/Atlas") / FileName);
+		TArray<uint8> LoadedBytes;
+		if (!FFileHelper::LoadFileToArray(LoadedBytes, *FullPath))
+		{
+			UE_LOG(LogFrontier, Warning, TEXT("Atlas bin missing: %s"), *FullPath);
+			return false;
+		}
+		Cached = &CachedBinBytes.Add(FileName, MoveTemp(LoadedBytes));
 	}
+	const TArray<uint8>& Bytes = *Cached;
 	if (Bytes.Num() < 8 || FMemory::Memcmp(Bytes.GetData(), "KGM1", 4) != 0)
 	{
 		return false;
@@ -476,10 +482,30 @@ void AFrontierAtlasWorld::ResetOverviewCamera()
 
 	const FVector S = CurrentSpec->SpawnGodot;
 	FlyCamLocalPos = GodotToUELocal(S.X + Offset, S.Y + Height, S.Z + Behind);
+	FlyCamVelocity = FVector::ZeroVector;
 	FlyCamRot = FRotator(FMath::RadiansToDegrees(TiltRad), FMath::RadiansToDegrees(-YawRad), 0.0f);
+	OverviewDriftTime = 0.0f;
 
 	AtlasCamera->SetRelativeLocation(FlyCamLocalPos);
 	AtlasCamera->SetRelativeRotation(FlyCamRot);
+}
+
+void AFrontierAtlasWorld::TickOverviewDrift(float DeltaSeconds)
+{
+	if (!AtlasCamera || !CurrentSpec)
+	{
+		return;
+	}
+	OverviewDriftTime += FMath::Clamp(DeltaSeconds, 0.0f, 0.08f);
+	const FVector RightAxis = FRotationMatrix(FlyCamRot).GetUnitAxis(EAxis::Y);
+	const FVector DriftOffset = RightAxis * (FMath::Sin(OverviewDriftTime * 0.36f) * 32.0f)
+		+ FVector(0.0f, 0.0f, FMath::Sin(OverviewDriftTime * 0.54f) * 10.0f);
+	const FRotator DriftRot(
+		FlyCamRot.Pitch + FMath::Sin(OverviewDriftTime * 0.42f) * 0.45f,
+		FlyCamRot.Yaw + FMath::Sin(OverviewDriftTime * 0.36f) * 1.35f,
+		0.0f);
+	AtlasCamera->SetRelativeLocation(FlyCamLocalPos + DriftOffset);
+	AtlasCamera->SetRelativeRotation(DriftRot);
 }
 
 void AFrontierAtlasWorld::TickFlyCamera(float DeltaSeconds, float Forward, float Right, float Up, bool bFast, float YawDeltaDeg, float PitchDeltaDeg)
@@ -489,6 +515,7 @@ void AFrontierAtlasWorld::TickFlyCamera(float DeltaSeconds, float Forward, float
 		return;
 	}
 
+	const float Dt = FMath::Clamp(DeltaSeconds, 0.0f, 0.08f);
 	FlyCamRot.Yaw = FRotator::NormalizeAxis(FlyCamRot.Yaw + YawDeltaDeg);
 	FlyCamRot.Pitch = FMath::Clamp(FlyCamRot.Pitch + PitchDeltaDeg, -88.0f, 88.0f);
 	FlyCamRot.Roll = 0.0f;
@@ -502,7 +529,9 @@ void AFrontierAtlasWorld::TickFlyCamera(float DeltaSeconds, float Forward, float
 	}
 
 	const float SpeedCm = bFast ? 2200.0f : 800.0f; // 22 m/s sprint vs 8 m/s normal (native/atlas.gd line 234)
-	FlyCamLocalPos += Move * SpeedCm * FMath::Clamp(DeltaSeconds, 0.0f, 0.08f);
+	const FVector TargetVel = Move * SpeedCm;
+	FlyCamVelocity = FMath::VInterpTo(FlyCamVelocity, TargetVel, Dt, 10.5f);
+	FlyCamLocalPos += FlyCamVelocity * Dt;
 
 	AtlasCamera->SetRelativeLocation(FlyCamLocalPos);
 	AtlasCamera->SetRelativeRotation(FlyCamRot);

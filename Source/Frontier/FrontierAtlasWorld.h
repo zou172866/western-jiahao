@@ -68,6 +68,7 @@ public:
 	void ClearLoadedMap();
 
 	void ResetOverviewCamera();
+	void TickOverviewDrift(float DeltaSeconds);
 	void TickFlyCamera(float DeltaSeconds, float Forward, float Right, float Up, bool bFast, float YawDeltaDeg, float PitchDeltaDeg);
 	void SyncFlyCameraFromWorldTransform(const FVector& WorldLoc, const FRotator& WorldRot);
 
@@ -82,6 +83,12 @@ public:
 	int32 GetCurrentSlot() const { return CurrentSlot; }
 	int32 GetTotalMapCount() const { return MapCatalog.Num(); }
 	int32 GetLoadedTriangleCount() const { return LoadedTriangles; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Atlas")
+	int32 GetCachedBinFileCount() const { return CachedBinBytes.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Atlas")
+	float GetOverviewDriftTime() const { return OverviewDriftTime; }
 
 	UCameraComponent* GetAtlasCamera() const { return AtlasCamera; }
 
@@ -111,6 +118,7 @@ private:
 	void AddBoxCollider(const FVector& MinG, const FVector& MaxG);
 
 	TMap<FString, FFrontierAtlasMapSpec> MapCatalog;
+	TMap<FString, TArray<uint8>> CachedBinBytes;
 	bool bCatalogLoaded = false;
 	int32 CurrentCategory = 0;
 	int32 CurrentSlot = 0;
@@ -118,5 +126,7 @@ private:
 	const FFrontierAtlasMapSpec* CurrentSpec = nullptr;
 
 	FVector FlyCamLocalPos = FVector::ZeroVector;
+	FVector FlyCamVelocity = FVector::ZeroVector;
 	FRotator FlyCamRot = FRotator::ZeroRotator;
+	float OverviewDriftTime = 0.0f;
 };

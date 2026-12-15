@@ -63,6 +63,7 @@ struct FFrontierDroneScreenMarker
 struct FFrontierDamagePopup
 {
 	FVector WorldLocation = FVector::ZeroVector;
+	FVector2D ScreenJitterPx = FVector2D::ZeroVector;
 	int32 DamageAmount = 0;
 	bool bIsHeadshot = false;
 	bool bIsKill = false;

@@ -2147,7 +2147,9 @@ int32 SFrontierOverlayWidget::OnPaint(
 				}
 				const float U = FMath::Clamp(Pop.AgeSec / FMath::Max(0.1f, Pop.LifeSec), 0.0f, 1.0f);
 				const float Alpha = (U < 0.7f) ? 1.0f : (1.0f - (U - 0.7f) / 0.3f);
-				const FVector2D LocalPos(RawScreen.X * ScreenToLocal.X - 24.0f, RawScreen.Y * ScreenToLocal.Y - 26.0f - 44.0f * U);
+				const FVector2D LocalPos(
+					RawScreen.X * ScreenToLocal.X - 24.0f + Pop.ScreenJitterPx.X,
+					RawScreen.Y * ScreenToLocal.Y - 26.0f - 44.0f * U + Pop.ScreenJitterPx.Y);
 				const FString TextStr = Pop.bIsHeadshot
 					? FString::Printf(TEXT("%d 爆头!"), Pop.DamageAmount)
 					: (Pop.bIsKill ? FString::Printf(TEXT("%d 击破!"), Pop.DamageAmount) : FString::Printf(TEXT("%d"), Pop.DamageAmount));

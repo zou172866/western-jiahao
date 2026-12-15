@@ -41,6 +41,7 @@ SUITES = [
     ("opt_r21_sprint", "test_opt_round21_sprint_pace.py", "opt_round21_sprint_pace_report.json"),
     ("opt_r22_melee", "test_opt_round22_heavy_melee.py", "opt_round22_heavy_melee_report.json"),
     ("opt_r23_weapons", "test_opt_round23_weapon_signature.py", "opt_round23_weapon_signature_report.json"),
+    ("opt_r24_atlas", "test_opt_round24_atlas_scatter.py", "opt_round24_atlas_scatter_report.json"),
 ]
 
 

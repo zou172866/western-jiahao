@@ -166,6 +166,8 @@ void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel,
 			}
 			FFrontierDamagePopup Pop;
 			Pop.WorldLocation = Enemy->GetBodyTargetWorld() + FVector(0.0f, 0.0f, 26.0f);
+			const int32 SIdx = PopupScatterCounter++;
+			Pop.ScreenJitterPx = FVector2D(static_cast<float>((SIdx % 5) - 2) * 18.0f, -static_cast<float>(SIdx % 3) * 11.0f);
 			Pop.DamageAmount = DisplayDmg;
 			Pop.bIsHeadshot = false;
 			Pop.bIsKill = bKilled;
@@ -1837,6 +1839,8 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				}
 				FFrontierDamagePopup Pop;
 				Pop.WorldLocation = SparkPos + FVector(0.0f, 0.0f, Ev.bHeadshot ? 24.0f : 12.0f);
+				const int32 SIdx = PopupScatterCounter++;
+				Pop.ScreenJitterPx = FVector2D(static_cast<float>((SIdx % 5) - 2) * 20.0f, -static_cast<float>(SIdx % 3) * 12.0f);
 				Pop.DamageAmount = DisplayDmg;
 				Pop.bIsHeadshot = Ev.bHeadshot;
 				Pop.bIsKill = bKilled;

@@ -257,6 +257,7 @@ private:
 	float HitMarkerRemaining = 0.0f;
 	bool bLastHitCritical = false;
 	int32 ShotSeed = 1895;
+	int32 PopupScatterCounter = 0;
 	int32 LastShotHeadshots = 0;
 	int32 VfxSpawnCount = 0;
 	int32 ShellEjectsSpawnedCount = 0;

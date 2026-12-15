@@ -222,6 +222,10 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 
 	if (PlayMode == EFrontierPlayMode::AtlasSelect)
 	{
+		if (AtlasWorldActor)
+		{
+			AtlasWorldActor->TickOverviewDrift(DeltaTime);
+		}
 		return;
 	}
 
