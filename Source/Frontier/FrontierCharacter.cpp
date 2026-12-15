@@ -926,6 +926,8 @@ void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
 	SwitchDrawRemaining = 0.0f;
 	MuzzleFlashRemaining = 0.0f;
 	CameraFovPunchDeg = 0.0f;
+	LandDipAlpha = 0.0f;
+	SprintTiltAlpha = 0.0f;
 	if (MuzzleFlashLight)
 	{
 		MuzzleFlashLight->SetIntensity(0.0f);
@@ -999,6 +1001,19 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 	CameraFovPunchDeg *= FMath::Exp(-Dt * 14.0f);
 	LandDipAlpha *= FMath::Exp(-Dt * 11.5f);
 
+	const bool bTacticalSprintPose =
+		bShowWeapon &&
+		(bSprintHeld || bKeyboardSprintHeld) &&
+		!bAiming &&
+		!bSliding &&
+		!bIsCrouched &&
+		ReloadRemainingSec <= 0.0f &&
+		RecoilKick < 0.18f &&
+		MeleeSwingAlpha < 0.05f &&
+		ActiveGesture == EFrontierHandGesture::None &&
+		SpeedMeters > 3.6f;
+	SprintTiltAlpha = FMath::Lerp(SprintTiltAlpha, bTacticalSprintPose ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 11.0f));
+
 	if (MuzzleFlashRemaining > 0.0f)
 	{
 		MuzzleFlashRemaining = FMath::Max(0.0f, MuzzleFlashRemaining - Dt);
@@ -1017,7 +1032,8 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 	if (FirstPersonCamera)
 	{
 		const float SlideFovSurge = 4.5f * SlideRollAlpha * (1.0f - ScopeZoomAlpha);
-		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) - 3.5f * SteadyAimAlpha + SlideFovSurge + CameraFovPunchDeg;
+		const float SprintFovWiden = 2.2f * SprintTiltAlpha * (1.0f - ScopeZoomAlpha);
+		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) - 3.5f * SteadyAimAlpha + SlideFovSurge + SprintFovWiden + CameraFovPunchDeg;
 		FirstPersonCamera->SetFieldOfView(TargetFov);
 	}
 
@@ -1070,12 +1086,12 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 			: (-10.0f * DrawDip);
 		const FVector LocalPos(
 			22.2f + AdsShiftX - KickBack,
-			14.8f + AdsShiftY + SwayRight + GatlingRumble * 0.25f,
-			-11.6f - 8.2f * Dip - 9.0f * DrawDip - 4.2f * LandDipAlpha + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
+			14.8f + AdsShiftY - 2.2f * SprintTiltAlpha + SwayRight + GatlingRumble * 0.25f,
+			-11.6f - 8.2f * Dip - 9.0f * DrawDip - 4.2f * LandDipAlpha - 2.0f * SprintTiltAlpha + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
 		const FRotator LocalRot(
-			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip - 6.5f * LandDipAlpha + InspectPitch,
-			-7.9f + InspectYaw,
-			-17.8f * Dip + InspectRoll + DrawRollDeg - 10.5f * SlideRollAlpha + GatlingRumble);
+			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip - 6.5f * LandDipAlpha - 4.5f * SprintTiltAlpha + InspectPitch,
+			-7.9f + 14.0f * SprintTiltAlpha + InspectYaw,
+			-17.8f * Dip + InspectRoll + DrawRollDeg - 10.5f * SlideRollAlpha - 11.0f * SprintTiltAlpha + GatlingRumble);
 
 		WeaponPivot->SetRelativeLocation(LocalPos);
 		WeaponPivot->SetRelativeRotation(LocalRot);

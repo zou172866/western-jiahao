@@ -2601,7 +2601,7 @@ int32 SFrontierOverlayWidget::OnPaint(
 
 	int32 OutLayer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
-	// 4. Golden depleting timer underline on the top challenge bar
+	// 4. Golden depleting timer underline on the top challenge bar (+ Classic 9-Bird Personal-Best Pace Pill)
 	if (Mode == EFrontierPlayMode::Challenge && Mgr)
 	{
 		const float BarWidth = 454.0f;
@@ -2616,6 +2616,32 @@ int32 SFrontierOverlayWidget::OnPaint(
 			ESlateDrawEffect::None,
 			FrontierPalette::Gold);
 		OutLayer += 2;
+
+		const float BestSec = PC ? PC->GetBestChallengeTimeSec() : 0.0f;
+		if (PC && !PC->IsEnemyWaveTrack() && !PC->IsJumpShotActive() && !PC->IsCombatBannerVisible()
+			&& BestSec > 0.0f && Mgr->GetWaveDelayRemaining() <= 0.0f)
+		{
+			const float DeltaSec = Mgr->GetElapsedSec() - BestSec;
+			const bool bAhead = (DeltaSec <= 0.0f);
+			const FString PaceStr = bAhead
+				? FString::Printf(TEXT("最佳 %.2fs  ·  领先 %.2fs"), BestSec, -DeltaSec)
+				: FString::Printf(TEXT("最佳 %.2fs  ·  +%.2fs"), BestSec, DeltaSec);
+			const FSlateFontInfo PaceFont = MakeFont(11.5f, true);
+			const FVector2D Measured = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(PaceStr, PaceFont);
+			const float PillW = Measured.X + 26.0f;
+			const float PillH = 26.0f;
+			const FVector2D PillPos(Center.X - PillW * 0.5f, BarOrigin.Y + 8.0f);
+			const FLinearColor PaceCol = bAhead ? FrontierPalette::Aqua : FrontierPalette::Dim;
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, OutLayer,
+				AllottedGeometry.ToPaintGeometry(FVector2D(PillW, PillH), FSlateLayoutTransform(PillPos)),
+				WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.05f, 0.035f, 0.024f, 0.84f));
+			FSlateDrawElement::MakeText(
+				OutDrawElements, OutLayer + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(PillW, PillH), FSlateLayoutTransform(PillPos + FVector2D(13.0f, FMath::Max(1.0f, (PillH - Measured.Y) * 0.5f - 2.0f)))),
+				PaceStr, PaceFont, ESlateDrawEffect::None, PaceCol);
+			OutLayer += 2;
+		}
 	}
 
 	return OutLayer;

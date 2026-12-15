@@ -729,7 +729,7 @@ FVector AFrontierEnemyActor::GetHeadTargetWorld() const
 FVector AFrontierEnemyActor::GetMarkerAnchorWorld() const
 {
 	const FFrontierEnemySpec& Spec = GetEnemySpec(EnemyKind);
-	const float TopZ = bAerial ? (Spec.BodyHeightCm * 0.55f) : (Spec.BodyHeightCm * BaseVisualScale + 36.0f);
+	const float TopZ = bAerial ? (Spec.BodyHeightCm * 0.55f) : (Spec.BodyHeightCm * BaseVisualScale + 54.0f);
 	return GetActorLocation() + FVector(0.0f, 0.0f, TopZ);
 }
 

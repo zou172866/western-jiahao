@@ -176,6 +176,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
 	float GetLandDipAlpha() const { return LandDipAlpha; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	float GetSprintTiltAlpha() const { return SprintTiltAlpha; }
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Camera")
 	float GetActiveFovDeg() const;
 
@@ -349,6 +352,7 @@ private:
 	bool bWasGroundedLastTick = true;
 	float PrevVelocityZ = 0.0f;
 	float LandDipAlpha = 0.0f;
+	float SprintTiltAlpha = 0.0f;
 
 	float CurrentHealth = MaxArenaHealth;
 	float CurrentShield = MaxArenaShield;
