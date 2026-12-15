@@ -5,6 +5,7 @@
 #include "FrontierCombatVfx.h"
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
+#include "FrontierExplosiveBarrel.h"
 #include "FrontierProjectileActor.h"
 
 #include "Camera/CameraComponent.h"
@@ -16,8 +17,182 @@ void UFrontierChallengeManager::Initialize(UWorld* World, UFrontierAudioSynth* I
 	CachedWorld = World;
 	AudioSynth = InAudio;
 	EnsureDronesSpawned();
+	EnsureBarrelsSpawned();
 	// Pre-cache emissive VFX material on startup to avoid first-shot LoadObject hitch
 	AFrontierCombatVfx::ResolveVfxMaterial();
+}
+
+void UFrontierChallengeManager::EnsureBarrelsSpawned()
+{
+	UWorld* World = CachedWorld.Get();
+	if (!World)
+	{
+		return;
+	}
+	if (Barrels.Num() == 4)
+	{
+		bool bAllValid = true;
+		for (const TObjectPtr<AFrontierExplosiveBarrel>& B : Barrels)
+		{
+			if (!IsValid(B))
+			{
+				bAllValid = false;
+				break;
+			}
+		}
+		if (bAllValid)
+		{
+			return;
+		}
+	}
+
+	Barrels.Reset();
+	struct FBarrelPlacement { FVector Loc; float Yaw; };
+	const FBarrelPlacement Spots[4] = {
+		{ FVector(-460.0f, -490.0f, 0.0f),   35.0f },
+		{ FVector(-460.0f,  490.0f, 0.0f),  -35.0f },
+		{ FVector( 460.0f, -490.0f, 0.0f),  145.0f },
+		{ FVector( 460.0f,  490.0f, 0.0f), -145.0f },
+	};
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (AFrontierExplosiveBarrel* B = World->SpawnActor<AFrontierExplosiveBarrel>(Spots[i].Loc, FRotator::ZeroRotator, Params))
+		{
+			B->InitializeBarrel(Spots[i].Loc, Spots[i].Yaw);
+			B->SetHiddenForAtlas(bEnemiesHiddenForAtlas);
+			Barrels.Add(B);
+		}
+	}
+}
+
+int32 UFrontierChallengeManager::GetArmedBarrelCount() const
+{
+	int32 Count = 0;
+	for (const TObjectPtr<AFrontierExplosiveBarrel>& B : Barrels)
+	{
+		if (IsValid(B) && B->IsArmed())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+AFrontierExplosiveBarrel* UFrontierChallengeManager::GetFirstArmedBarrel() const
+{
+	for (const TObjectPtr<AFrontierExplosiveBarrel>& B : Barrels)
+	{
+		if (IsValid(B) && B->IsArmed())
+		{
+			return B;
+		}
+	}
+	return nullptr;
+}
+
+void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel, bool bMuted, bool& OutJustCompleted)
+{
+	if (!IsValid(Barrel) || !Barrel->IsArmed())
+	{
+		return;
+	}
+	const FVector BlastCenter = Barrel->GetHitCenterWorld();
+	constexpr float BlastRadiusCm = 480.0f;
+	constexpr float BlastDamage = 260.0f;
+
+	Barrel->TriggerDetonated();
+	++BarrelDetonationsCount;
+
+	UWorld* World = CachedWorld.Get();
+	if (AudioSynth)
+	{
+		AudioSynth->PlayCue(World, EFrontierSfxCue::Explode, bMuted);
+	}
+	if (World)
+	{
+		if (AFrontierCombatVfx::SpawnExplosion(World, BlastCenter, BlastRadiusCm, FLinearColor(1.0f, 0.28f, 0.04f, 1.0f), 0.48f))
+		{
+			++VfxSpawnCount;
+		}
+		if (AFrontierCombatVfx::SpawnImpactSpark(World, BlastCenter + FVector(0.0f, 0.0f, 28.0f), FLinearColor(1.0f, 0.82f, 0.22f, 1.0f), 54.0f, 0.26f))
+		{
+			++VfxSpawnCount;
+		}
+	}
+
+	const int32 Goal = GetTotalTargets();
+	int32 HitEnemies = 0;
+	int32 KilledEnemies = 0;
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+		{
+			continue;
+		}
+		const float Dist = FVector::Dist(BlastCenter, Enemy->GetBodyTargetWorld());
+		if (Dist <= BlastRadiusCm + Enemy->GetBodyHitRadiusCm())
+		{
+			++HitEnemies;
+			const float Falloff = FMath::Lerp(1.0f, 0.65f, FMath::Clamp(Dist / BlastRadiusCm, 0.0f, 1.0f));
+			const float FinalDmg = BlastDamage * Falloff;
+			const int32 DisplayDmg = FMath::RoundToInt(FinalDmg);
+			RunTotalDamage += FinalDmg;
+			const bool bKilled = Enemy->ApplyDamage(FinalDmg, false);
+			if (bKilled)
+			{
+				++KilledEnemies;
+				if (bChallengeMode && IsEnemyWaveTrack())
+				{
+					Cleared = FMath::Min(Goal, Cleared + 1);
+				}
+			}
+			FFrontierDamagePopup Pop;
+			Pop.WorldLocation = Enemy->GetBodyTargetWorld() + FVector(0.0f, 0.0f, 26.0f);
+			Pop.DamageAmount = DisplayDmg;
+			Pop.bIsHeadshot = false;
+			Pop.bIsKill = bKilled;
+			Pop.AgeSec = 0.0f;
+			Pop.LifeSec = 1.05f;
+			DamagePopups.Add(Pop);
+		}
+	}
+
+	if (HitEnemies > 0)
+	{
+		HitMarkerRemaining = 0.30f;
+		bLastHitCritical = true;
+		ShowCombatBanner(FString::Printf(TEXT("炸药引爆！  ·  范围重创 %d 目标！"), HitEnemies), 2.3f, false);
+	}
+	if (KilledEnemies > 0)
+	{
+		RegisterArenaKills(KilledEnemies);
+		if (bChallengeMode && IsEnemyWaveTrack())
+		{
+			if (Cleared >= Goal)
+			{
+				OutJustCompleted = true;
+			}
+			else if (!GetFirstAliveEnemy() && WaveIndex < EnemyWaveTotalWaves - 1)
+			{
+				WaveDelayRemaining = WaveDelaySec;
+			}
+		}
+	}
+
+	// Chain-reaction blast for any nearby armed TNT bundles
+	for (AFrontierExplosiveBarrel* Other : Barrels)
+	{
+		if (IsValid(Other) && Other != Barrel && Other->IsArmed())
+		{
+			if (FVector::Dist(BlastCenter, Other->GetHitCenterWorld()) <= BlastRadiusCm)
+			{
+				DetonateBarrel(Other, bMuted, OutJustCompleted);
+			}
+		}
+	}
 }
 
 void UFrontierChallengeManager::EnsureDronesSpawned()
@@ -101,6 +276,13 @@ void UFrontierChallengeManager::SetEnemiesHidden(bool bHide)
 		if (IsValid(Bolt))
 		{
 			Bolt->SetActorHiddenInGame(bHide);
+		}
+	}
+	for (AFrontierExplosiveBarrel* Barrel : Barrels)
+	{
+		if (IsValid(Barrel))
+		{
+			Barrel->SetHiddenForAtlas(bHide);
 		}
 	}
 }
@@ -248,6 +430,14 @@ void UFrontierChallengeManager::SpawnShrineEncounter(bool bMountainBoss)
 void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 {
 	EnsureDronesSpawned();
+	EnsureBarrelsSpawned();
+	for (AFrontierExplosiveBarrel* Barrel : Barrels)
+	{
+		if (IsValid(Barrel))
+		{
+			Barrel->ResetBarrel();
+		}
+	}
 	ClearAllEnemies();
 
 	ChallengeTrack = EFrontierChallengeTrack::ClockworkBirds;
@@ -299,6 +489,14 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 void UFrontierChallengeManager::StartEnemyWaveRun()
 {
 	EnsureDronesSpawned();
+	EnsureBarrelsSpawned();
+	for (AFrontierExplosiveBarrel* Barrel : Barrels)
+	{
+		if (IsValid(Barrel))
+		{
+			Barrel->ResetBarrel();
+		}
+	}
 	for (AFrontierDroneActor* Drone : Drones)
 	{
 		if (IsValid(Drone))
@@ -518,6 +716,15 @@ bool UFrontierChallengeManager::TickRun(
 			{
 				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Load, bMuted);
 			}
+		}
+	}
+
+	// Tick active plaza explosive TNT barrels (ember flicker & respawn)
+	for (AFrontierExplosiveBarrel* Barrel : Barrels)
+	{
+		if (IsValid(Barrel))
+		{
+			Barrel->TickBarrel(DeltaSeconds);
 		}
 	}
 
@@ -794,6 +1001,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 
 	LastShotHeadshots = 0;
 	TArray<AFrontierDroneActor*> HitDrones;
+	TArray<AFrontierExplosiveBarrel*> HitBarrels;
 	struct FEnemyHitEvent
 	{
 		AFrontierEnemyActor* Enemy = nullptr;
@@ -859,6 +1067,18 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			if (Dist <= Spec.MaxRangeCm + Enemy->GetBodyHitRadiusCm() && (Dist <= 220.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.45f))
 			{
 				RecordEnemyHit(Enemy, Spec.Damage, false, BodyPos);
+			}
+		}
+		for (AFrontierExplosiveBarrel* Barrel : Barrels)
+		{
+			if (IsValid(Barrel) && Barrel->IsArmed())
+			{
+				const FVector ToBarrel = Barrel->GetHitCenterWorld() - Eye;
+				const float Dist = ToBarrel.Size();
+				if (Dist <= Spec.MaxRangeCm + Barrel->GetHitRadiusCm() && (Dist <= 220.0f || FVector::DotProduct(ToBarrel / FMath::Max(1.0f, Dist), AimDir) >= 0.45f))
+				{
+					HitBarrels.AddUnique(Barrel);
+				}
 			}
 		}
 	}
@@ -945,6 +1165,13 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				RecordEnemyHit(Enemy, Spec.Damage, false, Center);
 			}
 		}
+		for (AFrontierExplosiveBarrel* Barrel : Barrels)
+		{
+			if (IsValid(Barrel) && Barrel->IsArmed() && FVector::Dist(Barrel->GetHitCenterWorld(), BlastCenter) <= Spec.BlastRadiusCm + Barrel->GetHitRadiusCm())
+			{
+				HitBarrels.AddUnique(Barrel);
+			}
+		}
 	}
 	else
 	{
@@ -990,6 +1217,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			float NearestDist = Spec.MaxRangeCm;
 			AFrontierDroneActor* BestDrone = nullptr;
 			AFrontierEnemyActor* BestEnemy = nullptr;
+			AFrontierExplosiveBarrel* BestBarrel = nullptr;
 			bool bBestEnemyHeadshot = false;
 			FVector BestEnemyHitPt = FVector::ZeroVector;
 
@@ -1083,12 +1311,49 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 						bBestEnemyHeadshot = bHeadHit;
 						BestEnemyHitPt = HitPt;
 						BestDrone = nullptr;
+						BestBarrel = nullptr;
+					}
+				}
+			}
+
+			for (AFrontierExplosiveBarrel* Barrel : Barrels)
+			{
+				if (!IsValid(Barrel) || !Barrel->IsArmed())
+				{
+					continue;
+				}
+				const FVector BCenter = Barrel->GetHitCenterWorld();
+				const FVector BDiff = BCenter - Eye;
+				const float BAlong = FVector::DotProduct(BDiff, RayDir);
+				const float BRad = Barrel->GetHitRadiusCm();
+				if (BAlong <= 0.0f || (!bPiercing && BAlong >= NearestDist) || BAlong >= Spec.MaxRangeCm)
+				{
+					continue;
+				}
+				const FVector BPerp = BDiff - BAlong * RayDir;
+				if (BPerp.SizeSquared() <= BRad * BRad && HasClearPath(Eye, BCenter, Shooter))
+				{
+					if (bPiercing)
+					{
+						HitBarrels.AddUnique(Barrel);
+					}
+					else
+					{
+						NearestDist = BAlong;
+						BestBarrel = Barrel;
+						BestDrone = nullptr;
+						BestEnemy = nullptr;
 					}
 				}
 			}
 
 			FVector TracerEnd = Eye + RayDir * FMath::Min(Spec.MaxRangeCm, 5200.0f);
-			if (BestDrone)
+			if (BestBarrel)
+			{
+				HitBarrels.AddUnique(BestBarrel);
+				TracerEnd = BestBarrel->GetHitCenterWorld();
+			}
+			else if (BestDrone)
 			{
 				HitDrones.AddUnique(BestDrone);
 				TracerEnd = BestDrone->GetTargetCenterWorld();
@@ -1123,6 +1388,15 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	bool bAnyCrit = false;
 	bool bAnyKill = false;
 	const int32 Goal = GetTotalTargets();
+
+	if (HitBarrels.Num() > 0)
+	{
+		bAnyHit = true;
+		for (AFrontierExplosiveBarrel* Barrel : HitBarrels)
+		{
+			DetonateBarrel(Barrel, bMuted, OutJustCompleted);
+		}
+	}
 
 	if (HitDrones.Num() > 0)
 	{

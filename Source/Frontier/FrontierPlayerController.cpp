@@ -6,6 +6,7 @@
 #include "FrontierCharacter.h"
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
+#include "FrontierExplosiveBarrel.h"
 #include "FrontierGameMode.h"
 #include "FrontierPortraitStudio.h"
 #include "FrontierPropManager.h"
@@ -1380,6 +1381,27 @@ void AFrontierPlayerController::HandleShrineTriggered(bool bMountainBossShrine)
 void AFrontierPlayerController::SetScriptAiming(bool bInAiming)
 {
 	bScriptAimHeld = bInAiming;
+}
+
+bool AFrontierPlayerController::AimAtFirstArmedBarrel()
+{
+	AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	if (!Char || !ChallengeManager)
+	{
+		return false;
+	}
+	AFrontierExplosiveBarrel* Barrel = ChallengeManager->GetFirstArmedBarrel();
+	if (!Barrel)
+	{
+		return false;
+	}
+	const FVector Eye = Char->GetFirstPersonCamera()
+		? Char->GetFirstPersonCamera()->GetComponentLocation()
+		: (Char->GetActorLocation() + FVector(0.0f, 0.0f, AFrontierCharacter::StandingEyeOffsetZ));
+	FRotator AimRot = (Barrel->GetHitCenterWorld() - Eye).Rotation();
+	AimRot.Roll = 0.0f;
+	SetControlRotation(AimRot);
+	return true;
 }
 
 bool AFrontierPlayerController::AimAtFirstActiveDrone()

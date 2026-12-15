@@ -9,6 +9,7 @@
 class AFrontierCharacter;
 class AFrontierDroneActor;
 class AFrontierEnemyActor;
+class AFrontierExplosiveBarrel;
 class AFrontierProjectileActor;
 class APlayerController;
 class UFrontierAudioSynth;
@@ -118,6 +119,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetRunDamageTaken() const { return FMath::RoundToInt(RunDamageTaken); }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetArmedBarrelCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetBarrelDetonationsCount() const { return BarrelDetonationsCount; }
+
+	AFrontierExplosiveBarrel* GetFirstArmedBarrel() const;
+	const TArray<TObjectPtr<AFrontierExplosiveBarrel>>& GetBarrelsList() const { return Barrels; }
+
 	void ShowCombatBanner(const FString& Text, float DurationSec = 3.0f, bool bHighPriority = false);
 
 	bool WasLastHitCritical() const { return bLastHitCritical; }
@@ -151,6 +161,8 @@ public:
 
 private:
 	void RegisterArenaKills(int32 KillsAdded);
+	void EnsureBarrelsSpawned();
+	void DetonateBarrel(AFrontierExplosiveBarrel* Barrel, bool bMuted, bool& OutJustCompleted);
 	void EnsureDronesSpawned();
 	void UpdateAllDronePoses();
 	void SpawnEnemyWave(int32 InWaveIndex);
@@ -168,6 +180,9 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<AFrontierProjectileActor>> Projectiles;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AFrontierExplosiveBarrel>> Barrels;
 
 	EFrontierChallengeTrack ChallengeTrack = EFrontierChallengeTrack::ClockworkBirds;
 	EFrontierWeaponId ActiveWeaponId = EFrontierWeaponId::AWM;
@@ -193,6 +208,7 @@ private:
 	int32 VfxSpawnCount = 0;
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
+	int32 BarrelDetonationsCount = 0;
 	int32 KillStreakCount = 0;
 	int32 RunHeadshots = 0;
 	int32 RunMaxKillStreak = 0;

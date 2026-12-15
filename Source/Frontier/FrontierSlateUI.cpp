@@ -3,6 +3,7 @@
 #include "FrontierChallengeManager.h"
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
+#include "FrontierExplosiveBarrel.h"
 #include "FrontierPlayerController.h"
 #include "FrontierPortraitStudio.h"
 #include "FrontierPropManager.h"
@@ -2331,9 +2332,20 @@ int32 SFrontierOverlayWidget::OnPaint(
 				}
 			}
 
-			// Active Clockwork Bird blips (classic challenge) & Active Enemy / Boss blips
+			// Active Clockwork Bird blips (classic challenge), Explosive TNT Barrels & Active Enemy / Boss blips
 			if (Mgr)
 			{
+				for (const TObjectPtr<AFrontierExplosiveBarrel>& Barrel : Mgr->GetBarrelsList())
+				{
+					if (IsValid(Barrel) && Barrel->IsArmed())
+					{
+						const FVector2D BPos = ProjectToRadar(Barrel->GetActorLocation());
+						FSlateDrawElement::MakeBox(
+							OutDrawElements, LayerId + 2,
+							AllottedGeometry.ToPaintGeometry(FVector2D(4.6f, 4.6f), FSlateLayoutTransform(BPos - FVector2D(2.3f, 2.3f))),
+							WhiteBrush, ESlateDrawEffect::None, FLinearColor(1.0f, 0.44f, 0.08f, 0.96f));
+					}
+				}
 				if (Mode == EFrontierPlayMode::Challenge && !Mgr->IsEnemyWaveTrack())
 				{
 					for (int32 i = 0; i < UFrontierChallengeManager::TargetsPerWave; ++i)

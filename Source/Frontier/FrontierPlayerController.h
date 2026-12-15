@@ -138,6 +138,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
 	bool AimAtFirstActiveEnemy(bool bAimHead = false);
 
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
+	bool AimAtFirstArmedBarrel();
+
 	// Phase 1: Multi-weapon (6 imported + AWM), 6 V1 Sundown knives, and first-person hand gestures
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
 	void SelectWeaponById(EFrontierWeaponId WeaponId);
