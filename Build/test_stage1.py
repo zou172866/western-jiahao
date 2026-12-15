@@ -195,7 +195,7 @@ def tick(dt):
             cursor_val = bool(pc.get_editor_property("show_mouse_cursor"))
             paused_val = bool(ue.GameplayStatics.is_game_paused(game))
             state["checks"]["enter_plaza_state"] = (
-                mode_val == ue.FrontierPlayMode.PLAYING
+                mode_val == ue.FrontierPlayMode.ROAM
                 and cursor_val is False
                 and paused_val is False
             )
@@ -371,7 +371,7 @@ def tick(dt):
                 moved = abs(char.get_actor_location().x - state["resume_x0"])
                 state["metrics"]["resume_move_cm"] = round(moved, 1)
                 state["checks"]["resume_control"] = (
-                    pc.get_play_mode() == ue.FrontierPlayMode.PLAYING
+                    pc.get_play_mode() == ue.FrontierPlayMode.ROAM
                     and bool(pc.get_editor_property("show_mouse_cursor")) is False
                     and bool(ue.GameplayStatics.is_game_paused(game)) is False
                     and moved > 40.0
@@ -410,7 +410,7 @@ def tick(dt):
                 "grounded": bool(char.is_grounded_on_floor()),
             }
             state["checks"]["reenter_plaza"] = (
-                pc.get_play_mode() == ue.FrontierPlayMode.PLAYING
+                pc.get_play_mode() in (ue.FrontierPlayMode.ROAM, ue.FrontierPlayMode.CHALLENGE)
                 and bool(pc.get_editor_property("show_mouse_cursor")) is False
                 and loc.x > -1700.0
                 and char.is_grounded_on_floor()

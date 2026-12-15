@@ -171,7 +171,21 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 
 	if (Spec.AssetPath && EnemyMesh)
 	{
-		if (USkeletalMesh* LoadedMesh = LoadObject<USkeletalMesh>(nullptr, Spec.AssetPath))
+		static TMap<EFrontierEnemyKind, TWeakObjectPtr<USkeletalMesh>> CachedEnemyMeshes;
+		USkeletalMesh* LoadedMesh = nullptr;
+		if (const TWeakObjectPtr<USkeletalMesh>* Found = CachedEnemyMeshes.Find(InKind))
+		{
+			LoadedMesh = Found->Get();
+		}
+		if (!LoadedMesh)
+		{
+			LoadedMesh = LoadObject<USkeletalMesh>(nullptr, Spec.AssetPath);
+			if (LoadedMesh)
+			{
+				CachedEnemyMeshes.Add(InKind, LoadedMesh);
+			}
+		}
+		if (LoadedMesh)
 		{
 			EnemyMesh->SetSkinnedAssetAndUpdate(LoadedMesh);
 			CaptureBaseBoneTransforms();
@@ -183,12 +197,16 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 	}
 
 	FVector SpawnLoc = InSpawnLocation;
+	FloorTraceCooldown = 0.0f;
+	bHasCachedFloorZ = false;
 	if (!bAerial)
 	{
 		float FloorZ = 0.0f;
 		if (TraceFloorAt(FVector(SpawnLoc.X, SpawnLoc.Y, 60.0f), FloorZ))
 		{
 			SpawnLoc.Z = FloorZ;
+			CachedFloorZ = FloorZ;
+			bHasCachedFloorZ = true;
 			LastFloorGapCm = 0.0f;
 		}
 	}
@@ -341,11 +359,21 @@ void AFrontierEnemyActor::TickEnemy(float DeltaSeconds, const FVector& PlayerLoc
 			CurLoc.Y = FMath::Clamp(CurLoc.Y + MoveDir.Y * MoveSpeedUsed * Dt, -980.0f, 980.0f);
 		}
 
-		float FloorZ = CurLoc.Z;
-		if (TraceFloorAt(CurLoc, FloorZ))
+		FloorTraceCooldown -= Dt;
+		if (!bHasCachedFloorZ || FloorTraceCooldown <= 0.0f)
 		{
-			CurLoc.Z = FMath::FInterpTo(CurLoc.Z, FloorZ, Dt, 18.0f);
-			LastFloorGapCm = FMath::Abs(CurLoc.Z - FloorZ);
+			float TracedZ = CurLoc.Z;
+			if (TraceFloorAt(CurLoc, TracedZ))
+			{
+				CachedFloorZ = TracedZ;
+				bHasCachedFloorZ = true;
+			}
+			FloorTraceCooldown = 0.06f;
+		}
+		if (bHasCachedFloorZ)
+		{
+			CurLoc.Z = FMath::FInterpTo(CurLoc.Z, CachedFloorZ, Dt, 18.0f);
+			LastFloorGapCm = FMath::Abs(CurLoc.Z - CachedFloorZ);
 		}
 		SetActorLocation(CurLoc);
 

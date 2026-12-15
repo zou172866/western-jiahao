@@ -16,6 +16,8 @@ void UFrontierChallengeManager::Initialize(UWorld* World, UFrontierAudioSynth* I
 	CachedWorld = World;
 	AudioSynth = InAudio;
 	EnsureDronesSpawned();
+	// Pre-cache emissive VFX material on startup to avoid first-shot LoadObject hitch
+	AFrontierCombatVfx::ResolveVfxMaterial();
 }
 
 void UFrontierChallengeManager::EnsureDronesSpawned()

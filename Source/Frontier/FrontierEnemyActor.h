@@ -167,6 +167,9 @@ private:
 	bool bEnraged = false;
 	bool bJustEnraged = false;
 	float DeathElapsed = 0.0f;
+	float FloorTraceCooldown = 0.0f;
+	float CachedFloorZ = 0.0f;
+	bool bHasCachedFloorZ = false;
 	float LastFloorGapCm = 0.0f;
 	float LastProceduralBoneAngleDeg = 0.0f;
 	float BaseVisualScale = 1.0f;

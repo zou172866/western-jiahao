@@ -92,6 +92,11 @@ void AFrontierPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 		AppActivationHandle.Reset();
 	}
 
+	if (ChallengeManager)
+	{
+		ChallengeManager->ClearAllEnemies();
+	}
+	CachedTargetMarkers.Reset();
 	UnmountOverlayUI();
 	Super::EndPlay(EndPlayReason);
 }
