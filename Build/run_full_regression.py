@@ -33,6 +33,7 @@ SUITES = [
     ("opt_r11_pickup", "test_opt_round11_pickups.py", "opt_round11_pickups_report.json"),
     ("opt_r14_combat", "test_opt_round14_combat_polish.py", "opt_round14_combat_polish_report.json"),
     ("opt_r15_killfeed", "test_opt_round15_killfeed_boss.py", "opt_round15_killfeed_boss_report.json"),
+    ("opt_r16_soak", "test_opt_round16_quality_soak.py", "opt_round16_quality_soak_report.json"),
 ]
 
 
