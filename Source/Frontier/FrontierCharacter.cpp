@@ -315,7 +315,12 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	TimeSinceDamageSec += DtClamped;
 	if (TimeSinceDamageSec >= ShieldRegenDelaySec && CurrentHealth > 0.0f && CurrentShield < MaxArenaShield)
 	{
+		const float PrevShield = CurrentShield;
 		CurrentShield = FMath::Min(MaxArenaShield, CurrentShield + ShieldRegenRatePerSec * DtClamped);
+		if (PrevShield < MaxArenaShield && CurrentShield >= MaxArenaShield)
+		{
+			bJustRechargedShield = true;
+		}
 	}
 	if (FirstPersonCamera)
 	{
@@ -769,6 +774,8 @@ void AFrontierCharacter::ResetArenaVitals()
 	HitFlashAlpha = 0.0f;
 	DirectionalHitRemaining = 0.0f;
 	LastDamageSourceWorld = FVector::ZeroVector;
+	bJustBrokeShield = false;
+	bJustRechargedShield = false;
 }
 
 bool AFrontierCharacter::ApplyArenaDamageFrom(float Amount, const FVector& SourceWorldLocation)
@@ -794,6 +801,10 @@ bool AFrontierCharacter::ApplyArenaDamage(float Amount)
 		const float Absorbed = FMath::Min(CurrentShield, Remaining);
 		CurrentShield -= Absorbed;
 		Remaining -= Absorbed;
+		if (CurrentShield <= 0.0f)
+		{
+			bJustBrokeShield = true;
+		}
 	}
 	if (Remaining > 0.0f)
 	{
@@ -1198,6 +1209,26 @@ bool AFrontierCharacter::ConsumeJustDoubleJumped()
 	if (bJustDoubleJumped)
 	{
 		bJustDoubleJumped = false;
+		return true;
+	}
+	return false;
+}
+
+bool AFrontierCharacter::ConsumeJustBrokeShield()
+{
+	if (bJustBrokeShield)
+	{
+		bJustBrokeShield = false;
+		return true;
+	}
+	return false;
+}
+
+bool AFrontierCharacter::ConsumeJustRechargedShield()
+{
+	if (bJustRechargedShield)
+	{
+		bJustRechargedShield = false;
 		return true;
 	}
 	return false;

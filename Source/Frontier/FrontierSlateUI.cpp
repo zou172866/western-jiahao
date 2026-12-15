@@ -2748,7 +2748,21 @@ FText SFrontierOverlayWidget::GetHintText() const
 	case EFrontierPlayMode::Finished:
 		if (PC && PC->WasDefeatedByHealth())
 		{
-			return FText::FromString(TEXT("生命值耗尽   ·   可借建筑掩体躲避弹幕或开启宝箱回血"));
+			return FText::FromString(FString::Printf(
+				TEXT("生命值耗尽   ·   总伤害 %d   ·   爆头 %d   ·   最高连破 %d\n可借建筑掩体躲避弹幕或开启宝箱回血"),
+				Mgr ? Mgr->GetRunTotalDamage() : 0,
+				Mgr ? Mgr->GetRunHeadshots() : 0,
+				Mgr ? Mgr->GetRunMaxKillStreak() : 0));
+		}
+		if (PC && PC->IsEnemyWaveTrack() && Mgr)
+		{
+			return FText::FromString(FString::Printf(
+				TEXT("本轮用时 %.2f 秒   ·   总伤害 %d\n精准爆头 %d 次   ·   最高连破 %d   ·   承伤 %d"),
+				Mgr->GetElapsedSec(),
+				Mgr->GetRunTotalDamage(),
+				Mgr->GetRunHeadshots(),
+				Mgr->GetRunMaxKillStreak(),
+				Mgr->GetRunDamageTaken()));
 		}
 		if (PC && PC->DidSetNewBestRecord())
 		{

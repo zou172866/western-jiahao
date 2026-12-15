@@ -111,6 +111,8 @@ public:
 
 	bool ConsumeJustSlid();
 	bool ConsumeJustDoubleJumped();
+	bool ConsumeJustBrokeShield();
+	bool ConsumeJustRechargedShield();
 
 	// Stage 2 + Phase 1 multi-weapon, V1 knife & hand gesture viewmodel control
 	void UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, bool bAiming, float ReloadRemainingSec, float ReloadTotalSec = 1.35f);
@@ -315,6 +317,8 @@ private:
 	int32 AirJumpsRemaining = 1;
 	bool bJustSlid = false;
 	bool bJustDoubleJumped = false;
+	bool bJustBrokeShield = false;
+	bool bJustRechargedShield = false;
 
 	// Viewmodel sway, ADS zoom, and recoil matching native/view.gd
 	float ScopeZoomAlpha = 0.0f;

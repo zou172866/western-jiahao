@@ -106,6 +106,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetKillStreakCount() const { return KillStreakCount; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunHeadshots() const { return RunHeadshots; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunMaxKillStreak() const { return RunMaxKillStreak; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunTotalDamage() const { return FMath::RoundToInt(RunTotalDamage); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunDamageTaken() const { return FMath::RoundToInt(RunDamageTaken); }
+
 	void ShowCombatBanner(const FString& Text, float DurationSec = 3.0f, bool bHighPriority = false);
 
 	bool WasLastHitCritical() const { return bLastHitCritical; }
@@ -182,6 +194,10 @@ private:
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
 	int32 KillStreakCount = 0;
+	int32 RunHeadshots = 0;
+	int32 RunMaxKillStreak = 0;
+	float RunTotalDamage = 0.0f;
+	float RunDamageTaken = 0.0f;
 	float KillStreakWindowSec = 0.0f;
 	bool bDefeatedByPlayerHealth = false;
 	bool bBannerIsHighPriority = false;

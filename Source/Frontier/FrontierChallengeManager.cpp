@@ -123,6 +123,7 @@ void UFrontierChallengeManager::RegisterArenaKills(int32 KillsAdded)
 		return;
 	}
 	KillStreakCount += KillsAdded;
+	RunMaxKillStreak = FMath::Max(RunMaxKillStreak, KillStreakCount);
 	KillStreakWindowSec = 4.6f;
 	if (KillStreakCount == 2)
 	{
@@ -215,6 +216,14 @@ void UFrontierChallengeManager::SpawnEnemyWave(int32 InWaveIndex)
 	{
 		SpawnSingleEnemy(static_cast<uint8>(Spawns[i].Kind), Spawns[i].Location, i);
 	}
+	static const TCHAR* WaveTitles[4] = {
+		TEXT("第一波  ·  矿坑哥布林先锋"),
+		TEXT("第二波  ·  蒸汽机甲与苍穹巡航"),
+		TEXT("第三波  ·  铁壁巨像与超立方重甲"),
+		TEXT("最终波  ·  铜日统领降临圣城！")
+	};
+	const int32 ClampedIdx = FMath::Clamp(InWaveIndex, 0, 3);
+	ShowCombatBanner(WaveTitles[ClampedIdx], ClampedIdx == 3 ? 3.2f : 2.4f, ClampedIdx == 3);
 	UE_LOG(LogFrontier, Log, TEXT("Spawned Enemy Wave %d/%d (%d enemies)"), InWaveIndex + 1, EnemyWaveTotalWaves, Spawns.Num());
 }
 
@@ -268,6 +277,10 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	bDefeatedByPlayerHealth = false;
 	bBannerIsHighPriority = false;
 	KillStreakCount = 0;
+	RunHeadshots = 0;
+	RunMaxKillStreak = 0;
+	RunTotalDamage = 0.0f;
+	RunDamageTaken = 0.0f;
 	KillStreakWindowSec = 0.0f;
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
@@ -321,6 +334,10 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	bDefeatedByPlayerHealth = false;
 	bBannerIsHighPriority = false;
 	KillStreakCount = 0;
+	RunHeadshots = 0;
+	RunMaxKillStreak = 0;
+	RunTotalDamage = 0.0f;
+	RunDamageTaken = 0.0f;
 	KillStreakWindowSec = 0.0f;
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
@@ -356,6 +373,10 @@ void UFrontierChallengeManager::RestoreState(
 	bDefeatedByPlayerHealth = false;
 	bBannerIsHighPriority = false;
 	KillStreakCount = 0;
+	RunHeadshots = 0;
+	RunMaxKillStreak = 0;
+	RunTotalDamage = 0.0f;
+	RunDamageTaken = 0.0f;
 	KillStreakWindowSec = 0.0f;
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
@@ -536,6 +557,7 @@ bool UFrontierChallengeManager::TickRun(
 				{
 					const bool bFatal = PlayerChar->ApplyArenaDamageFrom(AttackEv.Damage, AttackEv.Origin);
 					++PlayerDamageEventsCount;
+					RunDamageTaken += AttackEv.Damage;
 					if (AudioSynth)
 					{
 						AudioSynth->PlayCue(World, EFrontierSfxCue::PlayerHit, bMuted);
@@ -598,6 +620,7 @@ bool UFrontierChallengeManager::TickRun(
 		{
 			const bool bFatal = PlayerChar->ApplyArenaDamageFrom(BoltDamage, Bolt->GetOriginWorld());
 			++PlayerDamageEventsCount;
+			RunDamageTaken += BoltDamage;
 			if (AudioSynth)
 			{
 				AudioSynth->PlayCue(World, EFrontierSfxCue::PlayerHit, bMuted);
@@ -657,7 +680,7 @@ bool UFrontierChallengeManager::TickRun(
 			}
 			if (AudioSynth)
 			{
-				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::NextWave, bMuted);
+				AudioSynth->PlayCue(CachedWorld.Get(), IsEnemyWaveTrack() ? EFrontierSfxCue::WaveFanfare : EFrontierSfxCue::NextWave, bMuted);
 			}
 		}
 	}
@@ -1148,9 +1171,11 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				if (Ev.bHeadshot)
 				{
 					LastShotHeadshots += 1;
+					RunHeadshots += 1;
 					bAnyCrit = true;
 				}
 				const int32 DisplayDmg = FMath::RoundToInt(Ev.Damage * (Ev.bHeadshot ? 2.0f : 1.0f));
+				RunTotalDamage += static_cast<float>(DisplayDmg);
 				const bool bKilled = Ev.Enemy->ApplyDamage(Ev.Damage, Ev.bHeadshot);
 				if (bKilled)
 				{

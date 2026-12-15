@@ -360,6 +360,14 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 		{
 			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::Launch, bMuted);
 		}
+		if (Char->ConsumeJustBrokeShield() && AudioSynth)
+		{
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::ShieldBreak, bMuted);
+		}
+		if (Char->ConsumeJustRechargedShield() && AudioSynth)
+		{
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::ShieldRecharge, bMuted);
+		}
 		const float ReloadRem = ChallengeManager ? ChallengeManager->GetReloadRemaining() : 0.0f;
 		const float ReloadTotal = ChallengeManager ? ChallengeManager->GetActiveReloadDuration() : 1.35f;
 		Char->UpdateViewmodel(DeltaTime, true, bAimingNow, ReloadRem, ReloadTotal);

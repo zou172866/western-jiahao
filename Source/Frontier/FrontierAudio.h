@@ -27,6 +27,10 @@ enum class EFrontierSfxCue : uint8
 	EnemyDeath,
 	PlayerHit,
 	Slide,
+	ShieldBreak,
+	ShieldRecharge,
+	EmptyClick,
+	WaveFanfare,
 };
 
 /**
@@ -44,6 +48,7 @@ public:
 
 private:
 	static TArray<uint8> GenerateChimePCM(float Hz, float LengthSec, float Fall, float Grit);
+	static TArray<uint8> GenerateChordPCM(float Hz1, float Hz2, float Hz3, float LengthSec, float Sweep, float Grit);
 
 	TMap<EFrontierSfxCue, TArray<uint8>> CachedPCM;
 	bool bInitialized = false;
