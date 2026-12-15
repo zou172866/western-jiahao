@@ -31,6 +31,10 @@ enum class EFrontierSfxCue : uint8
 	ShieldRecharge,
 	EmptyClick,
 	WaveFanfare,
+	PickupHeal,
+	PickupCoin,
+	BossSlam,
+	ShrineVictory,
 };
 
 /**
@@ -46,10 +50,18 @@ public:
 	void Initialize();
 	void PlayCue(UObject* WorldContext, EFrontierSfxCue Cue, bool bMuted);
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Audio")
+	int32 GetCueCount() const { return CachedPCM.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Audio")
+	EFrontierSfxCue GetLastCueRequested() const { return LastCueRequested; }
+
 private:
 	static TArray<uint8> GenerateChimePCM(float Hz, float LengthSec, float Fall, float Grit);
 	static TArray<uint8> GenerateChordPCM(float Hz1, float Hz2, float Hz3, float LengthSec, float Sweep, float Grit);
 
 	TMap<EFrontierSfxCue, TArray<uint8>> CachedPCM;
+	EFrontierSfxCue LastCueRequested = EFrontierSfxCue::Shot;
+	uint32 PitchSeed = 1895u;
 	bool bInitialized = false;
 };

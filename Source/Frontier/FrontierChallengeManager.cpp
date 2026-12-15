@@ -195,6 +195,10 @@ void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel,
 				WaveDelayRemaining = WaveDelaySec;
 			}
 		}
+		else
+		{
+			CheckShrineTrialCompletion(nullptr, bMuted);
+		}
 	}
 
 	// Chain-reaction blast for any nearby armed TNT bundles
@@ -314,6 +318,8 @@ FVector UFrontierChallengeManager::GetFirstActivePickupLocation() const
 
 void UFrontierChallengeManager::ClearAllEnemies()
 {
+	bActiveShrineTrial = false;
+	bActiveShrineWasBoss = false;
 	ClearAllProjectiles();
 	ClearAllPickups();
 	for (AFrontierEnemyActor* Enemy : Enemies)
@@ -514,9 +520,47 @@ void UFrontierChallengeManager::SpawnEnemyWave(int32 InWaveIndex)
 	UE_LOG(LogFrontier, Log, TEXT("Spawned Enemy Wave %d/%d (%d enemies)"), InWaveIndex + 1, EnemyWaveTotalWaves, Spawns.Num());
 }
 
+void UFrontierChallengeManager::CheckShrineTrialCompletion(AFrontierCharacter* PlayerChar, bool bMuted)
+{
+	if (!bActiveShrineTrial || bChallengeMode || GetFirstAliveEnemy() != nullptr)
+	{
+		return;
+	}
+	bActiveShrineTrial = false;
+	++ShrineTrialsCompletedCount;
+	UWorld* World = CachedWorld.Get();
+	if (AudioSynth)
+	{
+		AudioSynth->PlayCue(World, EFrontierSfxCue::ShrineVictory, bMuted);
+	}
+	if (PlayerChar)
+	{
+		PlayerChar->RestoreArenaVitals(100.0f, 50.0f);
+		if (World)
+		{
+			AFrontierCombatVfx::SpawnShockwaveRing(
+				World,
+				PlayerChar->GetActorLocation() + FVector(0.0f, 0.0f, 16.0f),
+				260.0f,
+				FLinearColor(1.0f, 0.84f, 0.24f, 1.0f),
+				0.48f);
+			++VfxSpawnCount;
+		}
+	}
+	ShowCombatBanner(
+		bActiveShrineWasBoss
+			? TEXT("山岳祭坛凯旋！  ·  铜日统领伏诛 · 生命护盾回满")
+			: TEXT("血色祭坛凯旋！  ·  荒野清剿完成 · 生命护盾回满"),
+		3.6f,
+		true);
+	bActiveShrineWasBoss = false;
+}
+
 void UFrontierChallengeManager::SpawnShrineEncounter(bool bMountainBoss)
 {
 	ClearAllEnemies();
+	bActiveShrineTrial = true;
+	bActiveShrineWasBoss = bMountainBoss;
 	if (bMountainBoss)
 	{
 		SpawnSingleEnemy(static_cast<uint8>(EFrontierEnemyKind::Boss),   FVector(620.0f,  260.0f, 30.0f), 0);
@@ -904,7 +948,7 @@ bool UFrontierChallengeManager::TickRun(
 				ShowCombatBanner(TEXT("铜日统领震地冲击！  ·  起跳规避！"), 2.1f, false);
 				if (AudioSynth)
 				{
-					AudioSynth->PlayCue(World, EFrontierSfxCue::Explode, bMuted);
+					AudioSynth->PlayCue(World, EFrontierSfxCue::BossSlam, bMuted);
 				}
 				if (World)
 				{
@@ -1005,12 +1049,12 @@ bool UFrontierChallengeManager::TickRun(
 		if (bCollected && PlayerChar)
 		{
 			++PickupsCollectedCount;
-			if (AudioSynth)
-			{
-				AudioSynth->PlayCue(World, EFrontierSfxCue::Interact, bMuted);
-			}
 			if (Orb->GetPickupKind() == EFrontierPickupKind::SarsaparillaHeal)
 			{
+				if (AudioSynth)
+				{
+					AudioSynth->PlayCue(World, EFrontierSfxCue::PickupHeal, bMuted);
+				}
 				PlayerChar->RestoreArenaVitals(25.0f, 25.0f);
 				ShowCombatBanner(TEXT("拾取秘藏沙士  ·  +25 生命  +25 护盾"), 1.9f, false);
 				if (World)
@@ -1020,6 +1064,10 @@ bool UFrontierChallengeManager::TickRun(
 			}
 			else
 			{
+				if (AudioSynth)
+				{
+					AudioSynth->PlayCue(World, EFrontierSfxCue::PickupCoin, bMuted);
+				}
 				RefillCurrentMagazine();
 				PlayerChar->RestoreArenaVitals(0.0f, 30.0f);
 				ShowCombatBanner(TEXT("拾取秘藏金币  ·  弹匣回满  +30 护盾"), 1.9f, false);
@@ -1780,6 +1828,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			{
 				WaveDelayRemaining = WaveDelaySec;
 			}
+		}
+		else if (EnemiesKilledNow > 0)
+		{
+			CheckShrineTrialCompletion(Shooter, bMuted);
 		}
 	}
 

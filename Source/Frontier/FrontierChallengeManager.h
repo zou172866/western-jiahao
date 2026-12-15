@@ -97,6 +97,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveKillFeedCount() const { return KillFeed.Num(); }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetShrineTrialsCompletedCount() const { return ShrineTrialsCompletedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Audio")
+	UFrontierAudioSynth* GetAudioSynth() const { return AudioSynth; }
+
 	const TArray<FFrontierKillFeedEntry>& GetKillFeed() const { return KillFeed; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -192,6 +198,7 @@ public:
 
 private:
 	void RegisterArenaKills(int32 KillsAdded);
+	void CheckShrineTrialCompletion(AFrontierCharacter* PlayerChar, bool bMuted);
 	void PushKillFeed(const FString& WeaponTag, const FString& VictimName, bool bHeadshot, bool bExplosive, bool bBoss);
 	FString GetActiveWeaponShortTag() const;
 	void MaybeSpawnEnemyDrop(AFrontierEnemyActor* KilledEnemy, const AFrontierCharacter* PlayerChar);
@@ -246,6 +253,9 @@ private:
 	int32 ShellEjectsSpawnedCount = 0;
 	int32 DeathBurstsSpawnedCount = 0;
 	int32 BossSlamsTriggeredCount = 0;
+	int32 ShrineTrialsCompletedCount = 0;
+	bool bActiveShrineTrial = false;
+	bool bActiveShrineWasBoss = false;
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
 	int32 BarrelDetonationsCount = 0;

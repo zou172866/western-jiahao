@@ -42,6 +42,12 @@ void UFrontierAudioSynth::Initialize()
 	CachedPCM.Add(EFrontierSfxCue::ShieldRecharge, GenerateChordPCM(523.2f,  659.3f,  784.0f,  0.32f, -0.32f, 0.02f));
 	CachedPCM.Add(EFrontierSfxCue::EmptyClick,     GenerateChimePCM(1460.0f, 0.048f, 0.35f,  0.45f));
 	CachedPCM.Add(EFrontierSfxCue::WaveFanfare,    GenerateChordPCM(293.7f,  370.0f,  440.0f,  0.58f, -0.14f, 0.04f));
+
+	// Round 17: Distinct foley & Boss slam / Shrine victory cues
+	CachedPCM.Add(EFrontierSfxCue::PickupHeal,     GenerateChordPCM(659.3f,  880.0f,  1318.5f, 0.30f, -0.24f, 0.02f));
+	CachedPCM.Add(EFrontierSfxCue::PickupCoin,     GenerateChordPCM(1760.0f, 2349.3f, 3136.0f, 0.24f, -0.05f, 0.06f));
+	CachedPCM.Add(EFrontierSfxCue::BossSlam,       GenerateChordPCM(64.0f,   128.0f,  196.0f,  0.62f,  0.65f, 1.25f));
+	CachedPCM.Add(EFrontierSfxCue::ShrineVictory,  GenerateChordPCM(392.0f,  493.9f,  587.3f,  0.74f, -0.18f, 0.03f));
 }
 
 TArray<uint8> UFrontierAudioSynth::GenerateChimePCM(float Hz, float LengthSec, float Fall, float Grit)
@@ -100,13 +106,17 @@ TArray<uint8> UFrontierAudioSynth::GenerateChordPCM(float Hz1, float Hz2, float 
 
 void UFrontierAudioSynth::PlayCue(UObject* WorldContext, EFrontierSfxCue Cue, bool bMuted)
 {
-	if (bMuted || !WorldContext || FApp::IsUnattended())
-	{
-		return;
-	}
 	if (!bInitialized)
 	{
 		Initialize();
+	}
+	if (!bMuted)
+	{
+		LastCueRequested = Cue;
+	}
+	if (bMuted || !WorldContext || FApp::IsUnattended())
+	{
+		return;
 	}
 
 	const TArray<uint8>* Bytes = CachedPCM.Find(Cue);
@@ -128,6 +138,11 @@ void UFrontierAudioSynth::PlayCue(UObject* WorldContext, EFrontierSfxCue Cue, bo
 	Wave->bLooping = false;
 	Wave->QueueAudio(Bytes->GetData(), Bytes->Num());
 
+	// Subtle +/-4% deterministic pitch micro-variation for organic rapid-fire & foley feel
+	PitchSeed = PitchSeed * 1664525u + 1013904223u;
+	const float UnitRand = static_cast<float>((PitchSeed >> 16) & 0xFFFF) / 65535.0f;
+	const float PitchJitter = 0.96f + 0.08f * UnitRand;
+
 	// -10 dB ≈ 0.316 linear gain matching native/actions.gd line 71.
-	UGameplayStatics::PlaySound2D(WorldContext, Wave, 0.35f);
+	UGameplayStatics::PlaySound2D(WorldContext, Wave, 0.35f, PitchJitter);
 }
