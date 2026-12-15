@@ -37,6 +37,11 @@ public:
 	int32 GetSpawnedPropCount() const { return Props.Num(); }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
+	int32 GetAtmospherePropCount() const { return AtmosphereProps.Num(); }
+
+	const TArray<TObjectPtr<AFrontierInteractableActor>>& GetPropsList() const { return Props; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
 	AFrontierInteractableActor* FindPropByKind(EFrontierPropKind Kind) const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Props")
@@ -75,6 +80,13 @@ private:
 		const FRotator& Rot,
 		float Scale,
 		bool bSnapToFloor);
+	void SpawnAtmosphereSetDressing();
+	AActor* SpawnWorldDecor(
+		const TCHAR* AssetPath,
+		const FVector& Loc,
+		const FRotator& Rot,
+		float Scale,
+		bool bAddWarmLanternLight = false);
 
 	TWeakObjectPtr<UWorld> CachedWorld;
 	UPROPERTY()
@@ -82,6 +94,9 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<AFrontierInteractableActor>> Props;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AActor>> AtmosphereProps;
 
 	TWeakObjectPtr<AFrontierInteractableActor> FocusedInteractable;
 	TWeakObjectPtr<AFrontierInteractableActor> FocusedGrappleAnchor;

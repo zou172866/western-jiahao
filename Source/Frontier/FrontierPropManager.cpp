@@ -7,6 +7,10 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 
 namespace FrontierPropAssets
@@ -128,6 +132,123 @@ void UFrontierPropManager::EnsurePropsSpawned()
 
 	UE_LOG(LogFrontier, Log, TEXT("Spawned %d interactive Saint City outer-plaza props (MaxFloorGap=%.2f cm)"),
 		Props.Num(), GetMaxGroundFloorGapCm());
+
+	SpawnAtmosphereSetDressing();
+}
+
+AActor* UFrontierPropManager::SpawnWorldDecor(
+	const TCHAR* AssetPath,
+	const FVector& Loc,
+	const FRotator& Rot,
+	float Scale,
+	bool bAddWarmLanternLight)
+{
+	UWorld* World = CachedWorld.Get();
+	if (!World || !AssetPath)
+	{
+		return nullptr;
+	}
+	UStaticMesh* LoadedMesh = LoadObject<UStaticMesh>(nullptr, AssetPath);
+	if (!LoadedMesh)
+	{
+		UE_LOG(LogFrontier, Warning, TEXT("Atmosphere decor missing asset: %s"), AssetPath);
+		return nullptr;
+	}
+
+	FVector SpawnLoc = Loc;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FrontierDecorFloor), true);
+	FHitResult Hit;
+	const FVector TraceStart(Loc.X, Loc.Y, 120.0f);
+	const FVector TraceEnd(Loc.X, Loc.Y, -320.0f);
+	if (World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_WorldStatic, Params) && Hit.bBlockingHit)
+	{
+		SpawnLoc.Z = Hit.ImpactPoint.Z;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags |= RF_Transient;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AStaticMeshActor* Decor = World->SpawnActor<AStaticMeshActor>(SpawnLoc, Rot, SpawnParams);
+	if (!Decor)
+	{
+		return nullptr;
+	}
+	Decor->SetMobility(EComponentMobility::Movable);
+	if (UStaticMeshComponent* MeshComp = Decor->GetStaticMeshComponent())
+	{
+		MeshComp->SetStaticMesh(LoadedMesh);
+		MeshComp->SetWorldScale3D(FVector(Scale));
+		MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MeshComp->SetCastShadow(true);
+
+		// Snap lowest mesh vertex cleanly onto ground plane (0 cm floor gap)
+		const FBoxSphereBounds LocalBounds = LoadedMesh->GetBounds();
+		const float MinLocalZ = LocalBounds.Origin.Z - LocalBounds.BoxExtent.Z;
+		if (FMath::Abs(MinLocalZ) > 0.5f)
+		{
+			SpawnLoc.Z -= MinLocalZ * Scale;
+			Decor->SetActorLocation(SpawnLoc);
+		}
+
+		if (bAddWarmLanternLight)
+		{
+			UPointLightComponent* WarmLight = NewObject<UPointLightComponent>(Decor, TEXT("LanternGlow"));
+			WarmLight->SetupAttachment(MeshComp);
+			WarmLight->SetRelativeLocation(FVector(0.0f, 0.0f, 65.0f));
+			WarmLight->SetIntensityUnits(ELightUnits::Candelas);
+			WarmLight->SetLightColor(FLinearColor(1.0f, 0.66f, 0.24f));
+			WarmLight->SetIntensity(520.0f);
+			WarmLight->SetAttenuationRadius(520.0f);
+			WarmLight->SetCastShadows(false);
+			WarmLight->RegisterComponent();
+		}
+	}
+	Decor->SetActorHiddenInGame(bPropsHiddenForAtlas);
+	AtmosphereProps.Add(Decor);
+	return Decor;
+}
+
+void UFrontierPropManager::SpawnAtmosphereSetDressing()
+{
+	if (AtmosphereProps.Num() > 0)
+	{
+		bool bAllValid = true;
+		for (const TObjectPtr<AActor>& A : AtmosphereProps)
+		{
+			if (!IsValid(A))
+			{
+				bAllValid = false;
+				break;
+			}
+		}
+		if (bAllValid)
+		{
+			return;
+		}
+	}
+	AtmosphereProps.Reset();
+
+	static const TCHAR* LanternMesh = TEXT("/Game/Frontier/Models/World/kerosene_lantern/StaticMeshes/kerosene_lantern.kerosene_lantern");
+	static const TCHAR* WantedBoardMesh = TEXT("/Game/Frontier/Models/World/wanted_board/StaticMeshes/wanted_board.wanted_board");
+	static const TCHAR* CactusMesh = TEXT("/Game/Frontier/Models/World/saguaro_cactus/StaticMeshes/saguaro_cactus.saguaro_cactus");
+	static const TCHAR* WheelMesh = TEXT("/Game/Frontier/Models/World/wagon_wheel/StaticMeshes/wagon_wheel.wagon_wheel");
+	static const TCHAR* CannonMesh = TEXT("/Game/Frontier/Models/World/cannon_artillery/StaticMeshes/cannon_artillery.cannon_artillery");
+
+	// 4 warm glowing kerosene lanterns framing West supply/forge bay & East ritual shrines
+	SpawnWorldDecor(LanternMesh, FVector(-890.0f, -1080.0f, 0.0f), FRotator(0.0f, 18.0f, 0.0f), 1.35f, true);
+	SpawnWorldDecor(LanternMesh, FVector(-170.0f, -1160.0f, 0.0f), FRotator(0.0f, -24.0f, 0.0f), 1.35f, true);
+	SpawnWorldDecor(LanternMesh, FVector(-580.0f, 1130.0f, 0.0f), FRotator(0.0f, 112.0f, 0.0f), 1.35f, true);
+	SpawnWorldDecor(LanternMesh, FVector(280.0f, 1150.0f, 0.0f), FRotator(0.0f, -140.0f, 0.0f), 1.35f, true);
+
+	// Iconic Wild West storytelling accents along unobstructed outer plaza perimeter
+	SpawnWorldDecor(WantedBoardMesh, FVector(-1280.0f, -740.0f, 0.0f), FRotator(0.0f, 38.0f, 0.0f), 1.05f, false);
+	SpawnWorldDecor(CannonMesh, FVector(-1420.0f, -520.0f, 0.0f), FRotator(0.0f, 24.0f, 0.0f), 0.95f, false);
+	SpawnWorldDecor(CactusMesh, FVector(-1360.0f, -1040.0f, 0.0f), FRotator(0.0f, 15.0f, 0.0f), 1.05f, false);
+	SpawnWorldDecor(CactusMesh, FVector(-1220.0f, 1080.0f, 0.0f), FRotator(0.0f, -45.0f, 0.0f), 1.05f, false);
+	SpawnWorldDecor(WheelMesh, FVector(-940.0f, 1120.0f, 0.0f), FRotator(14.0f, -72.0f, 0.0f), 1.05f, false);
+
+	UE_LOG(LogFrontier, Log, TEXT("Spawned %d RF_Transient outer-rim World atmosphere props"), AtmosphereProps.Num());
 }
 
 void UFrontierPropManager::SetPropsHidden(bool bHide)
@@ -142,6 +263,13 @@ void UFrontierPropManager::SetPropsHidden(bool bHide)
 			{
 				Prop->SetActorEnableCollision(!bHide);
 			}
+		}
+	}
+	for (AActor* Decor : AtmosphereProps)
+	{
+		if (IsValid(Decor))
+		{
+			Decor->SetActorHiddenInGame(bHide);
 		}
 	}
 }

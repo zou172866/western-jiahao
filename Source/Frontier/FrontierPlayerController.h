@@ -339,6 +339,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetKillStreakCount() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool ShouldShowTacticalRadar() const;
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
 	UFrontierChallengeManager* GetChallengeManager() const { return ChallengeManager; }
 	const TArray<FFrontierDroneScreenMarker>& GetCachedTargetMarkers() const { return CachedTargetMarkers; }

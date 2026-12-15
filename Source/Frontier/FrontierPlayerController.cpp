@@ -1781,6 +1781,11 @@ int32 AFrontierPlayerController::GetKillStreakCount() const
 	return ChallengeManager ? ChallengeManager->GetKillStreakCount() : 0;
 }
 
+bool AFrontierPlayerController::ShouldShowTacticalRadar() const
+{
+	return IsFrontierPlayingMode(PlayMode) && !IsJumpShotActive() && GetSniperScopeOverlayAlpha() < 0.55f;
+}
+
 FString AFrontierPlayerController::GetQualityDisplayLabel() const
 {
 	switch (QualityLevel)

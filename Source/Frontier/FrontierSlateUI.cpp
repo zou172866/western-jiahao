@@ -1,6 +1,8 @@
 #include "FrontierSlateUI.h"
 #include "FrontierAtlasWorld.h"
 #include "FrontierChallengeManager.h"
+#include "FrontierDroneActor.h"
+#include "FrontierEnemyActor.h"
 #include "FrontierPlayerController.h"
 #include "FrontierPortraitStudio.h"
 #include "FrontierPropManager.h"
@@ -213,11 +215,82 @@ static UTexture2D* CreateScopeMaskTexture()
 	return Tex;
 }
 
+static UTexture2D* CreateRadarDiskTexture()
+{
+	constexpr int32 Size = 128;
+	UTexture2D* Tex = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+	if (!Tex)
+	{
+		return nullptr;
+	}
+	Tex->SRGB = true;
+	Tex->AddressX = TA_Clamp;
+	Tex->AddressY = TA_Clamp;
+	Tex->Filter = TF_Bilinear;
+
+	FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+	uint8* Data = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	const float Half = static_cast<float>(Size) * 0.5f;
+	const float OuterR = Half - 2.0f;
+	const float RimInnerR = OuterR - 3.0f;
+	const float MidRingR = OuterR * 0.52f;
+
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		for (int32 X = 0; X < Size; ++X)
+		{
+			const float DX = static_cast<float>(X) + 0.5f - Half;
+			const float DY = static_cast<float>(Y) + 0.5f - Half;
+			const float Dist = FMath::Sqrt(DX * DX + DY * DY);
+
+			uint8 R = 12, G = 9, B = 6, A = 0;
+			if (Dist <= OuterR + 1.0f)
+			{
+				const float EdgeAA = FMath::Clamp(OuterR + 1.0f - Dist, 0.0f, 1.0f);
+				if (Dist >= RimInnerR)
+				{
+					// Antique western brass rim (#D9A962)
+					R = 218; G = 169; B = 98;
+					A = static_cast<uint8>(FMath::RoundToInt(EdgeAA * 228.0f));
+				}
+				else
+				{
+					// Deep parchment-ink translucent compass face with subtle mid-range ring
+					const float MidRingDelta = FMath::Abs(Dist - MidRingR);
+					if (MidRingDelta < 1.15f)
+					{
+						R = 160; G = 128; B = 84;
+						A = 148;
+					}
+					else
+					{
+						const float Rad = Dist / RimInnerR;
+						R = static_cast<uint8>(14 + Rad * 12);
+						G = static_cast<uint8>(10 + Rad * 9);
+						B = static_cast<uint8>(8 + Rad * 6);
+						A = static_cast<uint8>(174 + Rad * 32);
+					}
+				}
+			}
+
+			const int32 Idx = (Y * Size + X) * 4;
+			Data[Idx + 0] = B;
+			Data[Idx + 1] = G;
+			Data[Idx + 2] = R;
+			Data[Idx + 3] = A;
+		}
+	}
+	Mip.BulkData.Unlock();
+	Tex->UpdateResource();
+	return Tex;
+}
+
 void SFrontierOverlayWidget::BuildProceduralTextures()
 {
 	MenuScrimTexture.Reset(CreateHorizontalScrimTexture(0.0f));
 	PauseScrimTexture.Reset(CreateHorizontalScrimTexture(0.32f));
 	ScopeMaskTexture.Reset(CreateScopeMaskTexture());
+	RadarDiskTexture.Reset(CreateRadarDiskTexture());
 
 	MenuScrimBrush = FSlateBrush();
 	MenuScrimBrush.DrawAs = ESlateBrushDrawType::Image;
@@ -233,6 +306,11 @@ void SFrontierOverlayWidget::BuildProceduralTextures()
 	ScopeMaskBrush.DrawAs = ESlateBrushDrawType::Image;
 	ScopeMaskBrush.ImageSize = FVector2D(512.0f, 512.0f);
 	ScopeMaskBrush.SetResourceObject(ScopeMaskTexture.Get());
+
+	RadarDiskBrush = FSlateBrush();
+	RadarDiskBrush.DrawAs = ESlateBrushDrawType::Image;
+	RadarDiskBrush.ImageSize = FVector2D(128.0f, 128.0f);
+	RadarDiskBrush.SetResourceObject(RadarDiskTexture.Get());
 
 	if (UTexture2D* PlaqueTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Frontier/UI/T_Jiahao_Plaque.T_Jiahao_Plaque")))
 	{
@@ -2018,6 +2096,160 @@ int32 SFrontierOverlayWidget::OnPaint(
 					WhiteBrush, ESlateDrawEffect::None, Col);
 			}
 			LayerId += 3;
+		}
+
+		// 3b. Top-Right Western Compass Tactical Radar Minimap (Player-Up Rotating)
+		if (PC && PC->ShouldShowTacticalRadar() && RadarDiskTexture.IsValid())
+		{
+			const APawn* PlayerPawn = PC->GetPawn();
+			const FVector PlayerPos = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
+			const float PlayerYawRad = FMath::DegreesToRadians(PC->GetControlRotation().Yaw);
+			const float CosYaw = FMath::Cos(PlayerYawRad);
+			const float SinYaw = FMath::Sin(PlayerYawRad);
+
+			const float RadarR = 62.0f;
+			const FVector2D RadarCenter(Size.X - 94.0f, PC->IsFpsVisible() ? 130.0f : 92.0f);
+			const float WorldRangeCm = 2400.0f;
+
+			// Anti-aliased circular brass-ring radar disk
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, LayerId,
+				AllottedGeometry.ToPaintGeometry(FVector2D(RadarR * 2.0f, RadarR * 2.0f), FSlateLayoutTransform(RadarCenter - FVector2D(RadarR, RadarR))),
+				&RadarDiskBrush, ESlateDrawEffect::None, FLinearColor::White);
+
+			// Subtle compass crosshairs + player forward FOV cone (+/- 32 deg)
+			const FLinearColor AxisCol(0.75f, 0.62f, 0.42f, 0.24f);
+			const TArray<FVector2D> CrossH = { RadarCenter + FVector2D(-RadarR + 6.0f, 0.0f), RadarCenter + FVector2D(RadarR - 6.0f, 0.0f) };
+			const TArray<FVector2D> CrossV = { RadarCenter + FVector2D(0.0f, -RadarR + 6.0f), RadarCenter + FVector2D(0.0f, RadarR - 6.0f) };
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), CrossH, ESlateDrawEffect::None, AxisCol, true, 1.0f);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), CrossV, ESlateDrawEffect::None, AxisCol, true, 1.0f);
+
+			const FLinearColor ConeCol(0.96f, 0.78f, 0.48f, 0.36f);
+			const TArray<FVector2D> FovL = { RadarCenter, RadarCenter + FVector2D(-26.0f, -44.0f) };
+			const TArray<FVector2D> FovR = { RadarCenter, RadarCenter + FVector2D(26.0f, -44.0f) };
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), FovL, ESlateDrawEffect::None, ConeCol, true, 1.2f);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), FovR, ESlateDrawEffect::None, ConeCol, true, 1.2f);
+
+			// Helper: project world delta onto player-up radar coordinates (forward = -Y on screen, right = +X)
+			auto ProjectToRadar = [&](const FVector& TargetWorld) -> FVector2D
+			{
+				const float WX = TargetWorld.X - PlayerPos.X;
+				const float WY = TargetWorld.Y - PlayerPos.Y;
+				// Forward dot = WX*Cos + WY*Sin ; Right dot = -WX*Sin + WY*Cos
+				const float FwdDist = WX * CosYaw + WY * SinYaw;
+				const float RightDist = -WX * SinYaw + WY * CosYaw;
+				FVector2D Local(RightDist / WorldRangeCm, -FwdDist / WorldRangeCm);
+				const float Mag = Local.Size();
+				if (Mag > 0.90f)
+				{
+					Local *= (0.90f / Mag);
+				}
+				return RadarCenter + Local * (RadarR - 6.0f);
+			};
+
+			// Rotating North ('N') marker along outer rim (World +X = North-Saloon axis)
+			{
+				const FVector2D NorthDir(-SinYaw, -CosYaw);
+				const FVector2D NPos = RadarCenter + NorthDir * (RadarR - 11.0f) - FVector2D(4.5f, 6.5f);
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId + 2,
+					AllottedGeometry.ToPaintGeometry(FVector2D(16.0f, 16.0f), FSlateLayoutTransform(NPos)),
+					TEXT("N"), MakeFont(10.0f, true), ESlateDrawEffect::None, FrontierPalette::Gold);
+			}
+
+			// Interactive Plaza Props blips (JumpPads cyan, Chests/Crates warm gold, Shrines crimson-gold)
+			if (const UFrontierPropManager* PM = PC->GetPropManager())
+			{
+				for (const TObjectPtr<AFrontierInteractableActor>& Prop : PM->GetPropsList())
+				{
+					if (!IsValid(Prop))
+					{
+						continue;
+					}
+					const EFrontierPropKind K = Prop->GetPropKind();
+					if (K == EFrontierPropKind::GrappleAnchor)
+					{
+						continue;
+					}
+					const FVector2D BPos = ProjectToRadar(Prop->GetActorLocation());
+					FLinearColor BCol = FrontierPalette::Dim;
+					float BSize = 3.5f;
+					if (K == EFrontierPropKind::JumpPad)
+					{
+						BCol = FrontierPalette::Aqua;
+						BSize = 4.2f;
+					}
+					else if (K == EFrontierPropKind::LootChest || K == EFrontierPropKind::SupplyCrate)
+					{
+						BCol = FrontierPalette::Gold;
+						BSize = 3.8f;
+					}
+					else if (K == EFrontierPropKind::ShrineBlood || K == EFrontierPropKind::ShrineMountain)
+					{
+						BCol = FLinearColor(0.95f, 0.42f, 0.16f, 0.92f);
+						BSize = 4.5f;
+					}
+					else
+					{
+						continue;
+					}
+					FSlateDrawElement::MakeBox(
+						OutDrawElements, LayerId + 2,
+						AllottedGeometry.ToPaintGeometry(FVector2D(BSize, BSize), FSlateLayoutTransform(BPos - FVector2D(BSize * 0.5f, BSize * 0.5f))),
+						WhiteBrush, ESlateDrawEffect::None, BCol);
+				}
+			}
+
+			// Active Clockwork Bird blips (classic challenge) & Active Enemy / Boss blips
+			if (Mgr)
+			{
+				if (Mode == EFrontierPlayMode::Challenge && !Mgr->IsEnemyWaveTrack())
+				{
+					for (int32 i = 0; i < UFrontierChallengeManager::TargetsPerWave; ++i)
+					{
+						if (const AFrontierDroneActor* Drone = Mgr->GetActiveDrone(i))
+						{
+							if (Drone->IsDroneActive())
+							{
+								const FVector2D BPos = ProjectToRadar(Drone->GetActorLocation());
+								DrawDiamondOutline(OutDrawElements, LayerId + 3, AllottedGeometry, BPos, 4.5f, FrontierPalette::Gold, 1.8f);
+							}
+						}
+					}
+				}
+				for (AFrontierEnemyActor* Enemy : Mgr->GetActiveEnemiesList())
+				{
+					if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+					{
+						continue;
+					}
+					const FVector2D BPos = ProjectToRadar(Enemy->GetActorLocation());
+					if (Enemy->IsBossEnemy())
+					{
+						DrawDiamondOutline(OutDrawElements, LayerId + 3, AllottedGeometry, BPos, 7.5f, FrontierPalette::Gold, 2.4f);
+						FSlateDrawElement::MakeBox(
+							OutDrawElements, LayerId + 3,
+							AllottedGeometry.ToPaintGeometry(FVector2D(5.0f, 5.0f), FSlateLayoutTransform(BPos - FVector2D(2.5f, 2.5f))),
+							WhiteBrush, ESlateDrawEffect::None, FLinearColor(1.0f, 0.24f, 0.12f, 1.0f));
+					}
+					else
+					{
+						FSlateDrawElement::MakeBox(
+							OutDrawElements, LayerId + 3,
+							AllottedGeometry.ToPaintGeometry(FVector2D(5.5f, 5.5f), FSlateLayoutTransform(BPos - FVector2D(2.75f, 2.75f))),
+							WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.95f, 0.22f, 0.14f, 0.98f));
+					}
+				}
+			}
+
+			// Player center bright ivory chevron
+			const TArray<FVector2D> PlayerArrow = {
+				RadarCenter + FVector2D(-4.5f, 4.5f),
+				RadarCenter + FVector2D(0.0f, -6.0f),
+				RadarCenter + FVector2D(4.5f, 4.5f)
+			};
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 4, AllottedGeometry.ToPaintGeometry(), PlayerArrow, ESlateDrawEffect::None, FrontierPalette::Ivory, true, 2.2f);
+			LayerId += 5;
 		}
 
 		// Center dot

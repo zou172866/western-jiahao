@@ -120,12 +120,14 @@ private:
 	TStrongObjectPtr<UTexture2D> MenuScrimTexture;
 	TStrongObjectPtr<UTexture2D> PauseScrimTexture;
 	TStrongObjectPtr<UTexture2D> ScopeMaskTexture;
+	TStrongObjectPtr<UTexture2D> RadarDiskTexture;
 	TStrongObjectPtr<UTexture2D> JiahaoPlaqueTexture;
 	TStrongObjectPtr<UTexture2D> JiahaoRefTexture;
 
 	FSlateBrush MenuScrimBrush;
 	FSlateBrush PauseScrimBrush;
 	FSlateBrush ScopeMaskBrush;
+	FSlateBrush RadarDiskBrush;
 	FSlateBrush JiahaoPlaqueBrush;
 	FSlateBrush JiahaoRefBrush;
 
