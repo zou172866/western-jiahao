@@ -3,6 +3,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -30,6 +31,15 @@ AFrontierCharacter::AFrontierCharacter()
 	FirstPersonCamera->SetRelativeLocation(FVector(0.0f, 0.0f, StandingEyeOffsetZ));
 	FirstPersonCamera->bUsePawnControlRotation = true;
 	FirstPersonCamera->SetFieldOfView(DefaultFovDeg);
+
+	MuzzleFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MuzzleFlashLight"));
+	MuzzleFlashLight->SetupAttachment(FirstPersonCamera);
+	MuzzleFlashLight->SetRelativeLocation(FVector(58.0f, 16.0f, -8.0f));
+	MuzzleFlashLight->SetIntensityUnits(ELightUnits::Candelas);
+	MuzzleFlashLight->SetIntensity(0.0f);
+	MuzzleFlashLight->SetAttenuationRadius(460.0f);
+	MuzzleFlashLight->SetCastShadows(false);
+	MuzzleFlashLight->SetVisibility(false);
 
 	// First-person AWM + gloved hands viewmodel attached to camera (matching native/view.gd)
 	WeaponPivot = CreateDefaultSubobject<USceneComponent>(TEXT("WeaponPivot"));
@@ -642,6 +652,24 @@ FString AFrontierCharacter::GetActiveRightHandMeshName() const
 	return (RightHandMesh && RightHandMesh->GetSkeletalMeshAsset()) ? RightHandMesh->GetSkeletalMeshAsset()->GetName() : TEXT("");
 }
 
+FVector AFrontierCharacter::GetMuzzleWorldLocation() const
+{
+	const FVector EyeLoc = FirstPersonCamera
+		? FirstPersonCamera->GetComponentLocation()
+		: (GetActorLocation() + FVector(0.0f, 0.0f, StandingEyeOffsetZ));
+	const FRotator EyeRot = GetController() ? GetControlRotation() : (FirstPersonCamera ? FirstPersonCamera->GetComponentRotation() : GetActorRotation());
+	const FRotationMatrix RotMat(EyeRot);
+	const FVector Fwd = RotMat.GetScaledAxis(EAxis::X);
+	const FVector Right = RotMat.GetScaledAxis(EAxis::Y);
+	const FVector Up = RotMat.GetScaledAxis(EAxis::Z);
+	return EyeLoc + Fwd * 96.0f + Right * 14.0f - Up * 9.0f;
+}
+
+void AFrontierCharacter::TriggerCameraFovPunch(float Degrees)
+{
+	CameraFovPunchDeg = FMath::Clamp(CameraFovPunchDeg + Degrees, -4.0f, 10.0f);
+}
+
 void AFrontierCharacter::TriggerWeaponRecoil()
 {
 	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
@@ -654,10 +682,33 @@ void AFrontierCharacter::TriggerWeaponRecoil()
 	{
 		MeleeSwingAlpha = 1.0f;
 		bMeleeHeavySwing = false;
+		TriggerCameraFovPunch(1.4f);
 	}
 	else if (Spec.bIsSkeletalWeapon)
 	{
 		PlungerDepressAlpha = 1.0f;
+		MuzzleFlashRemaining = 0.11f;
+		TriggerCameraFovPunch(4.2f);
+		if (MuzzleFlashLight)
+		{
+			MuzzleFlashLight->SetLightColor(FLinearColor(1.0f, 0.42f, 0.10f));
+			MuzzleFlashLight->SetIntensity(2600.0f);
+			MuzzleFlashLight->SetVisibility(true);
+		}
+	}
+	else
+	{
+		MuzzleFlashRemaining = 0.075f;
+		TriggerCameraFovPunch(Spec.RecoilScale * 1.85f);
+		if (MuzzleFlashLight)
+		{
+			const FLinearColor FlashCol = (EquippedWeaponId == EFrontierWeaponId::RailRifle)
+				? FLinearColor(0.35f, 0.90f, 1.0f)
+				: FLinearColor(1.0f, 0.72f, 0.28f);
+			MuzzleFlashLight->SetLightColor(FlashCol);
+			MuzzleFlashLight->SetIntensity(1850.0f * FMath::Clamp(Spec.RecoilScale, 0.5f, 1.4f));
+			MuzzleFlashLight->SetVisibility(true);
+		}
 	}
 }
 
@@ -684,6 +735,13 @@ void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
 	bMeleeHeavySwing = false;
 	PlungerDepressAlpha = 0.0f;
 	SwitchDrawRemaining = 0.0f;
+	MuzzleFlashRemaining = 0.0f;
+	CameraFovPunchDeg = 0.0f;
+	if (MuzzleFlashLight)
+	{
+		MuzzleFlashLight->SetIntensity(0.0f);
+		MuzzleFlashLight->SetVisibility(false);
+	}
 	ActiveGesture = EFrontierHandGesture::None;
 	GestureElapsed = 0.0f;
 	GestureDuration = 0.0f;
@@ -735,6 +793,18 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 	RecoilKick *= FMath::Exp(-Dt * 11.0f);
 	MeleeSwingAlpha = FMath::Max(0.0f, MeleeSwingAlpha - Dt * (bMeleeHeavySwing ? 2.4f : 3.4f));
 	PlungerDepressAlpha = FMath::Max(0.0f, PlungerDepressAlpha - Dt * 2.5f);
+	CameraFovPunchDeg *= FMath::Exp(-Dt * 14.0f);
+
+	if (MuzzleFlashRemaining > 0.0f)
+	{
+		MuzzleFlashRemaining = FMath::Max(0.0f, MuzzleFlashRemaining - Dt);
+		if (MuzzleFlashLight)
+		{
+			const float Alpha = FMath::Clamp(MuzzleFlashRemaining / 0.075f, 0.0f, 1.0f);
+			MuzzleFlashLight->SetIntensity(1850.0f * Alpha * Alpha);
+			MuzzleFlashLight->SetVisibility(MuzzleFlashRemaining > 0.0f);
+		}
+	}
 
 	const float SafeReloadTotal = FMath::Max(0.25f, ReloadTotalSec);
 	const float Dip = FMath::Sin(PI * FMath::Clamp(ReloadRemainingSec / SafeReloadTotal, 0.0f, 1.0f));
@@ -742,7 +812,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 
 	if (FirstPersonCamera)
 	{
-		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha);
+		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) + CameraFovPunchDeg;
 		FirstPersonCamera->SetFieldOfView(TargetFov);
 	}
 
@@ -988,6 +1058,7 @@ void AFrontierCharacter::ApplyJumpPadLaunch(const FVector& LaunchVelocity)
 	}
 	CoyoteTimeRemaining = 0.0f;
 	JumpBufferRemaining = 0.0f;
+	TriggerCameraFovPunch(6.0f);
 	LaunchCharacter(LaunchVelocity, true, true);
 }
 

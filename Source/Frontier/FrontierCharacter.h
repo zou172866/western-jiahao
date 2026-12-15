@@ -6,6 +6,7 @@
 #include "FrontierCharacter.generated.h"
 
 class UCameraComponent;
+class UPointLightComponent;
 class UPoseableMeshComponent;
 class USceneComponent;
 class USkeletalMesh;
@@ -130,6 +131,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
 	float GetPlungerDepressAlpha() const { return PlungerDepressAlpha; }
 
+	FVector GetMuzzleWorldLocation() const;
+	void TriggerCameraFovPunch(float Degrees);
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
 	bool IsGroundedOnFloor() const;
 
@@ -147,6 +151,9 @@ public:
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<UPointLightComponent> MuzzleFlashLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
 	TObjectPtr<USceneComponent> WeaponPivot;
@@ -231,4 +238,6 @@ private:
 	float RecoilKick = 0.0f;
 	float GaitPhase = 0.0f;
 	float GaitWeight = 0.0f;
+	float MuzzleFlashRemaining = 0.0f;
+	float CameraFovPunchDeg = 0.0f;
 };

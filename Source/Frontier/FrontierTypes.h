@@ -57,6 +57,16 @@ struct FFrontierDroneScreenMarker
 	float HealthFraction = 1.0f;
 };
 
+struct FFrontierDamagePopup
+{
+	FVector WorldLocation = FVector::ZeroVector;
+	int32 DamageAmount = 0;
+	bool bIsHeadshot = false;
+	bool bIsKill = false;
+	float AgeSec = 0.0f;
+	float LifeSec = 0.85f;
+};
+
 USTRUCT(BlueprintType)
 struct FFrontierRunSaveSummary
 {

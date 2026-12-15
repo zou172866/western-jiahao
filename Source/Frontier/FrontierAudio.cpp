@@ -22,9 +22,20 @@ void UFrontierAudioSynth::Initialize()
 	CachedPCM.Add(EFrontierSfxCue::Slash,    GenerateChimePCM(860.0f,  0.14f,  1.60f,  0.55f));
 	CachedPCM.Add(EFrontierSfxCue::Explode,  GenerateChimePCM(94.0f,   0.52f,  1.25f,  1.35f));
 	CachedPCM.Add(EFrontierSfxCue::Switch,   GenerateChimePCM(640.0f,  0.09f, -0.35f,  0.20f));
-	CachedPCM.Add(EFrontierSfxCue::Interact, GenerateChimePCM(920.0f,  0.22f, -0.40f,  0.08f));
-	CachedPCM.Add(EFrontierSfxCue::Launch,   GenerateChimePCM(280.0f,  0.38f, -1.10f,  0.32f));
-	CachedPCM.Add(EFrontierSfxCue::Grapple,  GenerateChimePCM(520.0f,  0.24f, -0.75f,  0.48f));
+	CachedPCM.Add(EFrontierSfxCue::Interact,       GenerateChimePCM(920.0f,  0.22f, -0.40f,  0.08f));
+	CachedPCM.Add(EFrontierSfxCue::Launch,         GenerateChimePCM(280.0f,  0.38f, -1.10f,  0.32f));
+	CachedPCM.Add(EFrontierSfxCue::Grapple,        GenerateChimePCM(520.0f,  0.24f, -0.75f,  0.48f));
+
+	// Round 1: Weapon-distinct & combat feedback cues
+	CachedPCM.Add(EFrontierSfxCue::ShotRevolver,   GenerateChimePCM(295.0f,  0.22f,  1.55f,  0.95f));
+	CachedPCM.Add(EFrontierSfxCue::ShotWinchester, GenerateChimePCM(215.0f,  0.29f,  1.40f,  1.00f));
+	CachedPCM.Add(EFrontierSfxCue::ShotShotgun,    GenerateChimePCM(96.0f,   0.42f,  1.35f,  1.45f));
+	CachedPCM.Add(EFrontierSfxCue::ShotGatling,    GenerateChimePCM(355.0f,  0.095f, 1.30f,  0.88f));
+	CachedPCM.Add(EFrontierSfxCue::ShotRailRifle,  GenerateChimePCM(960.0f,  0.36f,  1.72f,  0.52f));
+	CachedPCM.Add(EFrontierSfxCue::HeadshotCrit,   GenerateChimePCM(1780.0f, 0.24f, -0.18f,  0.05f));
+	CachedPCM.Add(EFrontierSfxCue::EnemyDeath,     GenerateChimePCM(210.0f,  0.38f,  1.35f,  0.42f));
+	CachedPCM.Add(EFrontierSfxCue::PlayerHit,      GenerateChimePCM(118.0f,  0.22f,  0.95f,  0.80f));
+	CachedPCM.Add(EFrontierSfxCue::Slide,          GenerateChimePCM(410.0f,  0.26f,  0.85f,  1.15f));
 }
 
 TArray<uint8> UFrontierAudioSynth::GenerateChimePCM(float Hz, float LengthSec, float Fall, float Grit)

@@ -18,6 +18,15 @@ enum class EFrontierSfxCue : uint8
 	Interact,
 	Launch,
 	Grapple,
+	ShotRevolver,
+	ShotWinchester,
+	ShotShotgun,
+	ShotGatling,
+	ShotRailRifle,
+	HeadshotCrit,
+	EnemyDeath,
+	PlayerHit,
+	Slide,
 };
 
 /**

@@ -72,6 +72,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	int32 GetLastShotHeadshots() const { return LastShotHeadshots; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetVfxSpawnCount() const { return VfxSpawnCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetActiveDamagePopupCount() const { return DamagePopups.Num(); }
+
+	bool WasLastHitCritical() const { return bLastHitCritical; }
+	const TArray<FFrontierDamagePopup>& GetDamagePopups() const { return DamagePopups; }
+
 	void SetActiveWeapon(EFrontierWeaponId InWeaponId);
 	EFrontierWeaponId GetActiveWeaponId() const { return ActiveWeaponId; }
 	int32 GetMaxMagazine() const;
@@ -132,6 +141,9 @@ private:
 	float TemporaryReloadRemaining = 0.0f;
 	float FlashRemaining = 0.0f;
 	float HitMarkerRemaining = 0.0f;
+	bool bLastHitCritical = false;
 	int32 ShotSeed = 1895;
 	int32 LastShotHeadshots = 0;
+	int32 VfxSpawnCount = 0;
+	TArray<FFrontierDamagePopup> DamagePopups;
 };

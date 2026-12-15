@@ -2,6 +2,7 @@
 #include "Frontier.h"
 #include "FrontierAudio.h"
 #include "FrontierCharacter.h"
+#include "FrontierCombatVfx.h"
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
 
@@ -203,6 +204,8 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	TemporaryReloadRemaining = 0.0f;
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
+	bLastHitCritical = false;
+	DamagePopups.Reset();
 
 	for (AFrontierDroneActor* Drone : Drones)
 	{
@@ -248,6 +251,8 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	TemporaryReloadRemaining = 0.0f;
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
+	bLastHitCritical = false;
+	DamagePopups.Reset();
 
 	SpawnEnemyWave(0);
 }
@@ -275,6 +280,8 @@ void UFrontierChallengeManager::RestoreState(
 	ReloadRemaining = 0.0f;
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
+	bLastHitCritical = false;
+	DamagePopups.Reset();
 
 	const int32 ClearedInWave = bChallengeMode ? (Cleared - WaveIndex * TargetsPerWave) : TargetsPerWave;
 	for (int32 i = 0; i < Drones.Num(); ++i)
@@ -360,6 +367,15 @@ bool UFrontierChallengeManager::TickRun(float DeltaSeconds, bool bMuted, const F
 	CooldownRemaining = FMath::Max(0.0f, CooldownRemaining - DeltaSeconds);
 	FlashRemaining = FMath::Max(0.0f, FlashRemaining - DeltaSeconds);
 	HitMarkerRemaining = FMath::Max(0.0f, HitMarkerRemaining - DeltaSeconds);
+
+	for (int32 i = DamagePopups.Num() - 1; i >= 0; --i)
+	{
+		DamagePopups[i].AgeSec += DeltaSeconds;
+		if (DamagePopups[i].AgeSec >= DamagePopups[i].LifeSec)
+		{
+			DamagePopups.RemoveAtSwap(i);
+		}
+	}
 
 	if (TemporaryReloadRemaining > 0.0f)
 	{
@@ -508,9 +524,19 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 
 	if (AudioSynth)
 	{
-		const EFrontierSfxCue Cue = Spec.bIsMelee
-			? EFrontierSfxCue::Slash
-			: (Spec.bIsExplosive ? EFrontierSfxCue::Explode : EFrontierSfxCue::Shot);
+		EFrontierSfxCue Cue = EFrontierSfxCue::Shot;
+		switch (ActiveWeaponId)
+		{
+		case EFrontierWeaponId::Knife:            Cue = EFrontierSfxCue::Slash; break;
+		case EFrontierWeaponId::PlungerDetonator: Cue = EFrontierSfxCue::Explode; break;
+		case EFrontierWeaponId::Revolver:         Cue = EFrontierSfxCue::ShotRevolver; break;
+		case EFrontierWeaponId::Winchester:       Cue = EFrontierSfxCue::ShotWinchester; break;
+		case EFrontierWeaponId::CoachShotgun:     Cue = EFrontierSfxCue::ShotShotgun; break;
+		case EFrontierWeaponId::Gatling:          Cue = EFrontierSfxCue::ShotGatling; break;
+		case EFrontierWeaponId::RailRifle:        Cue = EFrontierSfxCue::ShotRailRifle; break;
+		case EFrontierWeaponId::AWM:
+		default:                                  Cue = EFrontierSfxCue::Shot; break;
+		}
 		AudioSynth->PlayCue(CachedWorld.Get(), Cue, bMuted);
 	}
 
@@ -521,8 +547,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	}
 
 	const FVector Eye = Cam->GetComponentLocation();
+	const FVector MuzzlePos = Shooter->GetMuzzleWorldLocation();
 	const AController* Ctrl = Shooter->GetController();
 	const FVector AimDir = Ctrl ? Ctrl->GetControlRotation().Vector().GetSafeNormal() : Cam->GetForwardVector().GetSafeNormal();
+	UWorld* World = CachedWorld.Get();
 
 	LastShotHeadshots = 0;
 	TArray<AFrontierDroneActor*> HitDrones;
@@ -531,10 +559,11 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 		AFrontierEnemyActor* Enemy = nullptr;
 		float Damage = 0.0f;
 		bool bHeadshot = false;
+		FVector HitPoint = FVector::ZeroVector;
 	};
 	TArray<FEnemyHitEvent> EnemyHits;
 
-	auto RecordEnemyHit = [&](AFrontierEnemyActor* Enemy, float Dmg, bool bHead)
+	auto RecordEnemyHit = [&](AFrontierEnemyActor* Enemy, float Dmg, bool bHead, const FVector& Pt)
 	{
 		for (FEnemyHitEvent& Ev : EnemyHits)
 		{
@@ -542,14 +571,29 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			{
 				Ev.Damage += Dmg;
 				Ev.bHeadshot = Ev.bHeadshot || bHead;
+				if (bHead)
+				{
+					Ev.HitPoint = Pt;
+				}
 				return;
 			}
 		}
-		EnemyHits.Add({ Enemy, Dmg, bHead });
+		EnemyHits.Add({ Enemy, Dmg, bHead, Pt });
 	};
 
 	if (Spec.bIsMelee)
 	{
+		// Brief glowing slash glint in front of camera
+		if (World)
+		{
+			const FVector RightVec = FVector::CrossProduct(FVector::UpVector, AimDir).GetSafeNormal();
+			const FVector SlashA = Eye + AimDir * 115.0f + RightVec * 58.0f + FVector(0.0f, 0.0f, 18.0f);
+			const FVector SlashB = Eye + AimDir * 125.0f - RightVec * 62.0f - FVector(0.0f, 0.0f, 26.0f);
+			if (AFrontierCombatVfx::SpawnTracer(World, SlashA, SlashB, FLinearColor(1.0f, 0.28f, 0.12f, 1.0f), 0.95f, 0.13f))
+			{
+				++VfxSpawnCount;
+			}
+		}
 		for (AFrontierDroneActor* Drone : Drones)
 		{
 			if (!IsValid(Drone) || !Drone->IsDroneActive())
@@ -569,11 +613,12 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			{
 				continue;
 			}
-			const FVector Diff = Enemy->GetBodyTargetWorld() - Eye;
+			const FVector BodyPos = Enemy->GetBodyTargetWorld();
+			const FVector Diff = BodyPos - Eye;
 			const float Dist = Diff.Size();
 			if (Dist <= Spec.MaxRangeCm + Enemy->GetBodyHitRadiusCm() && (Dist <= 220.0f || FVector::DotProduct(Diff.GetSafeNormal(), AimDir) >= 0.45f))
 			{
-				RecordEnemyHit(Enemy, Spec.Damage, false);
+				RecordEnemyHit(Enemy, Spec.Damage, false, BodyPos);
 			}
 		}
 	}
@@ -581,7 +626,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	{
 		// Plunger Detonator C4 blast: detonate at aimed world surface OR airburst near aimed drone/enemy along ray
 		FVector BlastCenter = Eye + AimDir * FMath::Min(Spec.MaxRangeCm, 2600.0f);
-		if (UWorld* World = CachedWorld.Get())
+		if (World)
 		{
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(FrontierC4Trace), true, Shooter);
 			FHitResult Hit;
@@ -629,6 +674,13 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				}
 			}
 		}
+		if (World)
+		{
+			if (AFrontierCombatVfx::SpawnExplosion(World, BlastCenter, Spec.BlastRadiusCm, FLinearColor(1.0f, 0.34f, 0.04f, 1.0f), 0.38f))
+			{
+				++VfxSpawnCount;
+			}
+		}
 		for (AFrontierDroneActor* Drone : Drones)
 		{
 			if (!IsValid(Drone) || !Drone->IsDroneActive())
@@ -650,17 +702,26 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			const FVector Center = Enemy->GetBodyTargetWorld();
 			if (FVector::Dist(Center, BlastCenter) <= Spec.BlastRadiusCm + Enemy->GetBodyHitRadiusCm())
 			{
-				RecordEnemyHit(Enemy, Spec.Damage, false);
+				RecordEnemyHit(Enemy, Spec.Damage, false, Center);
 			}
 		}
 	}
 	else
 	{
-		// Standard firearm hitscan (supports multi-pellet shotgun, piercing RailRifle, and Enemy Head/Body hit detection)
+		// Standard firearm hitscan (supports multi-pellet shotgun, piercing RailRifle, 3D tracers & Enemy Head/Body hits)
 		const int32 Pellets = FMath::Max(1, Spec.PelletCount);
 		const FVector RightAxis = FVector::CrossProduct(FVector::UpVector, AimDir).GetSafeNormal();
 		const FVector UpAxis = FVector::CrossProduct(AimDir, RightAxis).GetSafeNormal();
 		FRandomStream SpreadRng(++ShotSeed);
+
+		const bool bIsRail = (ActiveWeaponId == EFrontierWeaponId::RailRifle);
+		const FLinearColor TracerColor = bIsRail
+			? FLinearColor(0.08f, 0.85f, 1.0f, 1.0f)
+			: (ActiveWeaponId == EFrontierWeaponId::AWM
+				? FLinearColor(1.0f, 0.62f, 0.14f, 1.0f)
+				: FLinearColor(1.0f, 0.46f, 0.08f, 1.0f));
+		const float TracerRadius = bIsRail ? 1.55f : (ActiveWeaponId == EFrontierWeaponId::AWM ? 0.92f : 0.62f);
+		const float TracerLife = bIsRail ? 0.24f : 0.14f;
 
 		for (int32 p = 0; p < Pellets; ++p)
 		{
@@ -685,11 +746,12 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				RayDir = (AimDir + RightAxis * YawRad + UpAxis * PitchRad).GetSafeNormal();
 			}
 
-			const bool bPiercing = (ActiveWeaponId == EFrontierWeaponId::RailRifle);
+			const bool bPiercing = bIsRail;
 			float NearestDist = Spec.MaxRangeCm;
 			AFrontierDroneActor* BestDrone = nullptr;
 			AFrontierEnemyActor* BestEnemy = nullptr;
 			bool bBestEnemyHeadshot = false;
+			FVector BestEnemyHitPt = FVector::ZeroVector;
 
 			for (AFrontierDroneActor* Drone : Drones)
 			{
@@ -733,6 +795,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				bool bHitThis = false;
 				bool bHeadHit = false;
 				float HitAlong = Spec.MaxRangeCm;
+				FVector HitPt = HeadPos;
 
 				if (HeadAlong > 0.0f && HeadAlong < Spec.MaxRangeCm)
 				{
@@ -742,6 +805,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 						bHitThis = true;
 						bHeadHit = true;
 						HitAlong = HeadAlong;
+						HitPt = HeadPos;
 					}
 				}
 
@@ -761,6 +825,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 							bHitThis = true;
 							bHeadHit = false;
 							HitAlong = BodyAlong;
+							HitPt = ClosestPt;
 						}
 					}
 				}
@@ -769,40 +834,70 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				{
 					if (bPiercing)
 					{
-						RecordEnemyHit(Enemy, Spec.Damage, bHeadHit);
+						RecordEnemyHit(Enemy, Spec.Damage, bHeadHit, HitPt);
 					}
 					else
 					{
 						NearestDist = HitAlong;
 						BestEnemy = Enemy;
 						bBestEnemyHeadshot = bHeadHit;
+						BestEnemyHitPt = HitPt;
 						BestDrone = nullptr;
 					}
 				}
 			}
 
+			FVector TracerEnd = Eye + RayDir * FMath::Min(Spec.MaxRangeCm, 5200.0f);
 			if (BestDrone)
 			{
 				HitDrones.AddUnique(BestDrone);
+				TracerEnd = BestDrone->GetTargetCenterWorld();
 			}
 			else if (BestEnemy)
 			{
-				RecordEnemyHit(BestEnemy, Spec.Damage, bBestEnemyHeadshot);
+				RecordEnemyHit(BestEnemy, Spec.Damage, bBestEnemyHeadshot, BestEnemyHitPt);
+				TracerEnd = BestEnemyHitPt;
+			}
+			else if (World)
+			{
+				FCollisionQueryParams TraceP(SCENE_QUERY_STAT(FrontierTracerTrace), true, Shooter);
+				FHitResult WTag;
+				if (World->LineTraceSingleByChannel(WTag, Eye, TracerEnd, ECC_WorldStatic, TraceP) && WTag.bBlockingHit)
+				{
+					TracerEnd = WTag.ImpactPoint;
+				}
+			}
+
+			// Spawn visible 3D tracer beam (cap shotgun pellets to 4 visible beams to keep frame rate crisp)
+			if (World && (Pellets <= 1 || p < 4))
+			{
+				if (AFrontierCombatVfx::SpawnTracer(World, MuzzlePos, TracerEnd, TracerColor, TracerRadius, TracerLife))
+				{
+					++VfxSpawnCount;
+				}
 			}
 		}
 	}
 
 	bool bAnyHit = false;
+	bool bAnyCrit = false;
+	bool bAnyKill = false;
 	const int32 Goal = GetTotalTargets();
 
 	if (HitDrones.Num() > 0)
 	{
 		bAnyHit = true;
+		bAnyKill = true;
 		for (AFrontierDroneActor* HitDrone : HitDrones)
 		{
 			if (IsValid(HitDrone) && HitDrone->IsDroneActive())
 			{
+				const FVector DronePos = HitDrone->GetTargetCenterWorld();
 				HitDrone->SetDroneActive(false);
+				if (World && AFrontierCombatVfx::SpawnImpactSpark(World, DronePos, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), 42.0f, 0.22f))
+				{
+					++VfxSpawnCount;
+				}
 				if (!IsEnemyWaveTrack())
 				{
 					Cleared = FMath::Min(Goal, Cleared + 1);
@@ -832,8 +927,38 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				if (Ev.bHeadshot)
 				{
 					LastShotHeadshots += 1;
+					bAnyCrit = true;
 				}
+				const int32 DisplayDmg = FMath::RoundToInt(Ev.Damage * (Ev.bHeadshot ? 2.0f : 1.0f));
 				const bool bKilled = Ev.Enemy->ApplyDamage(Ev.Damage, Ev.bHeadshot);
+				if (bKilled)
+				{
+					bAnyKill = true;
+				}
+				const FVector SparkPos = Ev.HitPoint.IsNearlyZero() ? Ev.Enemy->GetBodyTargetWorld() : Ev.HitPoint;
+				if (World)
+				{
+					const FLinearColor SparkCol = Ev.bHeadshot
+						? FLinearColor(1.0f, 0.88f, 0.24f, 1.0f)
+						: FLinearColor(1.0f, 0.48f, 0.16f, 1.0f);
+					if (AFrontierCombatVfx::SpawnImpactSpark(World, SparkPos, SparkCol, Ev.bHeadshot ? 36.0f : 22.0f, 0.19f))
+					{
+						++VfxSpawnCount;
+					}
+				}
+				FFrontierDamagePopup Pop;
+				Pop.WorldLocation = SparkPos + FVector(0.0f, 0.0f, Ev.bHeadshot ? 24.0f : 12.0f);
+				Pop.DamageAmount = DisplayDmg;
+				Pop.bIsHeadshot = Ev.bHeadshot;
+				Pop.bIsKill = bKilled;
+				Pop.AgeSec = 0.0f;
+				Pop.LifeSec = bKilled ? 1.05f : 0.82f;
+				DamagePopups.Add(Pop);
+				if (DamagePopups.Num() > 24)
+				{
+					DamagePopups.RemoveAt(0);
+				}
+
 				if (bKilled && bChallengeMode && IsEnemyWaveTrack())
 				{
 					Cleared = FMath::Min(Goal, Cleared + 1);
@@ -855,10 +980,22 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 
 	if (bAnyHit)
 	{
-		HitMarkerRemaining = 0.22f;
+		HitMarkerRemaining = bAnyCrit ? 0.28f : 0.22f;
+		bLastHitCritical = bAnyCrit || bAnyKill;
 		if (AudioSynth)
 		{
-			AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Hit, bMuted);
+			if (bAnyCrit)
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::HeadshotCrit, bMuted);
+			}
+			else
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::Hit, bMuted);
+			}
+			if (bAnyKill && EnemyHits.Num() > 0)
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::EnemyDeath, bMuted);
+			}
 		}
 	}
 

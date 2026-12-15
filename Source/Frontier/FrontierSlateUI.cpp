@@ -1739,10 +1739,46 @@ int32 SFrontierOverlayWidget::OnPaint(
 			LayerId += 3;
 		}
 
+		// 2c. 3D-Projected Floating Damage Numbers & Headshot Crit Callouts
+		if (PC && Mgr && Mgr->GetDamagePopups().Num() > 0)
+		{
+			for (const FFrontierDamagePopup& Pop : Mgr->GetDamagePopups())
+			{
+				FVector2D RawScreen;
+				if (!PC->ProjectWorldLocationToScreen(Pop.WorldLocation, RawScreen, true))
+				{
+					continue;
+				}
+				const float U = FMath::Clamp(Pop.AgeSec / FMath::Max(0.1f, Pop.LifeSec), 0.0f, 1.0f);
+				const float Alpha = (U < 0.7f) ? 1.0f : (1.0f - (U - 0.7f) / 0.3f);
+				const FVector2D LocalPos(RawScreen.X * ScreenToLocal.X - 24.0f, RawScreen.Y * ScreenToLocal.Y - 26.0f - 44.0f * U);
+				const FString TextStr = Pop.bIsHeadshot
+					? FString::Printf(TEXT("%d 爆头!"), Pop.DamageAmount)
+					: (Pop.bIsKill ? FString::Printf(TEXT("%d 击破!"), Pop.DamageAmount) : FString::Printf(TEXT("%d"), Pop.DamageAmount));
+				const FSlateFontInfo PopFont = MakeFont(Pop.bIsHeadshot ? 20.0f : 16.0f, true);
+				FLinearColor PopColor = Pop.bIsHeadshot
+					? FrontierPalette::Gold
+					: (Pop.bIsKill ? FrontierPalette::HitOrange : FrontierPalette::Ivory);
+				PopColor.A = Alpha;
+				FLinearColor ShadowCol(0.02f, 0.01f, 0.01f, Alpha * 0.85f);
+
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(FVector2D(180.0f, 36.0f), FSlateLayoutTransform(LocalPos + FVector2D(1.5f, 1.5f))),
+					TextStr, PopFont, ESlateDrawEffect::None, ShadowCol);
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId + 1,
+					AllottedGeometry.ToPaintGeometry(FVector2D(180.0f, 36.0f), FSlateLayoutTransform(LocalPos)),
+					TextStr, PopFont, ESlateDrawEffect::None, PopColor);
+			}
+			LayerId += 2;
+		}
+
 		// 3. Dynamic Crosshair + Hitmarker + Center Dot
 		const float FlashRem = Mgr ? Mgr->GetFlashRemaining() : 0.0f;
 		const float HitRem = Mgr ? Mgr->GetHitMarkerRemaining() : 0.0f;
-		if (Mode == EFrontierPlayMode::Challenge)
+		const bool bCritMarker = Mgr && Mgr->WasLastHitCritical();
+		if (Mode == EFrontierPlayMode::Challenge || (Mgr && Mgr->GetAliveEnemyCount() > 0))
 		{
 			const float Gap = 6.0f + FlashRem * 60.0f;
 			const FVector2D Dirs[4] = { FVector2D(1,0), FVector2D(0,1), FVector2D(-1,0), FVector2D(0,-1) };
@@ -1757,14 +1793,17 @@ int32 SFrontierOverlayWidget::OnPaint(
 			}
 			if (HitRem > 0.0f)
 			{
+				const float InnerR = bCritMarker ? 8.0f : 10.0f;
+				const float OuterR = bCritMarker ? 26.0f : 22.0f;
+				const FLinearColor MarkCol = bCritMarker ? FrontierPalette::Gold : FrontierPalette::HitOrange;
 				const FVector2D Diags[4] = {
 					FVector2D(0.7071f, 0.7071f), FVector2D(-0.7071f, 0.7071f),
 					FVector2D(-0.7071f, -0.7071f), FVector2D(0.7071f, -0.7071f)
 				};
 				for (int32 i = 0; i < 4; ++i)
 				{
-					TArray<FVector2D> XSeg = { Center + Diags[i] * 10.0f, Center + Diags[i] * 22.0f };
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), XSeg, ESlateDrawEffect::None, FrontierPalette::HitOrange, true, 3.2f);
+					TArray<FVector2D> XSeg = { Center + Diags[i] * InnerR, Center + Diags[i] * OuterR };
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), XSeg, ESlateDrawEffect::None, MarkCol, true, bCritMarker ? 4.0f : 3.2f);
 				}
 			}
 			LayerId += 3;
