@@ -122,6 +122,9 @@ public:
 	float GetScopeZoomAlpha() const { return ScopeZoomAlpha; }
 	float GetSniperScopeOverlayAlpha() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	bool IsHoldingScopeBreath() const { return bHoldingScopeBreath; }
+
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
 	void SetEquippedWeapon(EFrontierWeaponId InWeaponId);
 
@@ -328,6 +331,8 @@ private:
 
 	// Viewmodel sway, ADS zoom, and recoil matching native/view.gd
 	float ScopeZoomAlpha = 0.0f;
+	float SteadyAimAlpha = 0.0f;
+	bool bHoldingScopeBreath = false;
 	float RecoilKick = 0.0f;
 	float GaitPhase = 0.0f;
 	float GaitWeight = 0.0f;

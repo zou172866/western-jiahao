@@ -10,6 +10,7 @@ class AFrontierCharacter;
 class AFrontierDroneActor;
 class AFrontierEnemyActor;
 class AFrontierExplosiveBarrel;
+class AFrontierPickupOrb;
 class AFrontierProjectileActor;
 class APlayerController;
 class UFrontierAudioSynth;
@@ -42,6 +43,7 @@ public:
 	void SpawnShrineEncounter(bool bMountainBoss);
 	void ClearAllEnemies();
 	void ClearAllProjectiles();
+	void ClearAllPickups();
 	void SetEnemiesHidden(bool bHide);
 	void RestoreState(bool bInChallengeMode, int32 InWave, int32 InCleared, int32 InAttempts, int32 InMagazine, float InElapsed);
 
@@ -125,6 +127,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetBarrelDetonationsCount() const { return BarrelDetonationsCount; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetActivePickupCount() const { return Pickups.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetPickupsSpawnedCount() const { return PickupsSpawnedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetPickupsCollectedCount() const { return PickupsCollectedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	FVector GetFirstActivePickupLocation() const;
+
+	const TArray<TObjectPtr<AFrontierPickupOrb>>& GetPickupsList() const { return Pickups; }
+
 	AFrontierExplosiveBarrel* GetFirstArmedBarrel() const;
 	const TArray<TObjectPtr<AFrontierExplosiveBarrel>>& GetBarrelsList() const { return Barrels; }
 
@@ -161,6 +177,7 @@ public:
 
 private:
 	void RegisterArenaKills(int32 KillsAdded);
+	void MaybeSpawnEnemyDrop(AFrontierEnemyActor* KilledEnemy, const AFrontierCharacter* PlayerChar);
 	void EnsureBarrelsSpawned();
 	void DetonateBarrel(AFrontierExplosiveBarrel* Barrel, bool bMuted, bool& OutJustCompleted);
 	void EnsureDronesSpawned();
@@ -183,6 +200,9 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<AFrontierExplosiveBarrel>> Barrels;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AFrontierPickupOrb>> Pickups;
 
 	EFrontierChallengeTrack ChallengeTrack = EFrontierChallengeTrack::ClockworkBirds;
 	EFrontierWeaponId ActiveWeaponId = EFrontierWeaponId::AWM;
@@ -209,6 +229,9 @@ private:
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
 	int32 BarrelDetonationsCount = 0;
+	int32 PickupsSpawnedCount = 0;
+	int32 PickupsCollectedCount = 0;
+	int32 DropRollCounter = 0;
 	int32 KillStreakCount = 0;
 	int32 RunHeadshots = 0;
 	int32 RunMaxKillStreak = 0;

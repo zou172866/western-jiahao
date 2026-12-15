@@ -269,6 +269,20 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 
+	if (PlayMode == EFrontierPlayMode::MainMenu && IsValid(MenuCameraActor))
+	{
+		MenuCameraDriftTime += FMath::Clamp(DeltaTime, 0.0f, 0.1f);
+		const FVector BaseEye(-1480.0f, -340.0f, 235.0f);
+		const FVector DriftOffset(
+			FMath::Sin(MenuCameraDriftTime * 0.21f) * 14.0f,
+			FMath::Sin(MenuCameraDriftTime * 0.28f) * 28.0f,
+			FMath::Sin(MenuCameraDriftTime * 0.41f) * 8.0f);
+		const FVector DriftEye = BaseEye + DriftOffset;
+		const FVector Target(1650.0f, 160.0f, 260.0f);
+		MenuCameraActor->SetActorLocationAndRotation(DriftEye, UKismetMathLibrary::FindLookAtRotation(DriftEye, Target));
+		return;
+	}
+
 	if (!IsFrontierPlayingMode(PlayMode) || IsPaused())
 	{
 		return;
@@ -1696,6 +1710,12 @@ float AFrontierPlayerController::GetScopeZoomAlpha() const
 {
 	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
 	return Char ? Char->GetScopeZoomAlpha() : 0.0f;
+}
+
+bool AFrontierPlayerController::IsHoldingScopeBreath() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char && Char->IsHoldingScopeBreath();
 }
 
 bool AFrontierPlayerController::IsEnemyWaveTrack() const

@@ -964,6 +964,12 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 
 	const bool bAllowAim = bShowWeapon && bAiming && !Spec.bIsMelee && (ActiveGesture != EFrontierHandGesture::ThumbsDown);
 	ScopeZoomAlpha = FMath::Lerp(ScopeZoomAlpha, bAllowAim ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 19.0f));
+	bHoldingScopeBreath = (GetSniperScopeOverlayAlpha() > 0.65f) && (bSprintHeld || bKeyboardSprintHeld);
+	SteadyAimAlpha = FMath::Lerp(SteadyAimAlpha, bHoldingScopeBreath ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 10.0f));
+	if (bHoldingScopeBreath)
+	{
+		GaitWeight *= FMath::Exp(-Dt * 14.0f);
+	}
 	RecoilKick *= FMath::Exp(-Dt * 11.0f);
 	MeleeSwingAlpha = FMath::Max(0.0f, MeleeSwingAlpha - Dt * (bMeleeHeavySwing ? 2.4f : 3.4f));
 	if (MeleeComboResetTimer > 0.0f)
@@ -994,7 +1000,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 
 	if (FirstPersonCamera)
 	{
-		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) + CameraFovPunchDeg;
+		const float TargetFov = FMath::Lerp(DefaultFovDeg, Spec.AdsFovDeg, ScopeZoomAlpha) - 3.5f * SteadyAimAlpha + CameraFovPunchDeg;
 		FirstPersonCamera->SetFieldOfView(TargetFov);
 	}
 

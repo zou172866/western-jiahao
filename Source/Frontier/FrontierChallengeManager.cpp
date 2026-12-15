@@ -6,6 +6,7 @@
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
 #include "FrontierExplosiveBarrel.h"
+#include "FrontierPickupOrb.h"
 #include "FrontierProjectileActor.h"
 
 #include "Camera/CameraComponent.h"
@@ -146,6 +147,7 @@ void UFrontierChallengeManager::DetonateBarrel(AFrontierExplosiveBarrel* Barrel,
 			if (bKilled)
 			{
 				++KilledEnemies;
+				MaybeSpawnEnemyDrop(Enemy, nullptr);
 				if (bChallengeMode && IsEnemyWaveTrack())
 				{
 					Cleared = FMath::Min(Goal, Cleared + 1);
@@ -250,9 +252,59 @@ void UFrontierChallengeManager::ClearAllProjectiles()
 	Projectiles.Reset();
 }
 
+void UFrontierChallengeManager::ClearAllPickups()
+{
+	for (AFrontierPickupOrb* Orb : Pickups)
+	{
+		if (IsValid(Orb))
+		{
+			Orb->Destroy();
+		}
+	}
+	Pickups.Reset();
+}
+
+void UFrontierChallengeManager::MaybeSpawnEnemyDrop(AFrontierEnemyActor* KilledEnemy, const AFrontierCharacter* PlayerChar)
+{
+	UWorld* World = CachedWorld.Get();
+	if (!World || !IsValid(KilledEnemy))
+	{
+		return;
+	}
+	const bool bEliteOrBoss = KilledEnemy->IsBossEnemy() || KilledEnemy->GetMaxHP() >= 200.0f;
+	const int32 Roll = DropRollCounter++;
+	if (!bEliteOrBoss && (Roll % 2) != 0)
+	{
+		return;
+	}
+	const bool bNeedHealth = PlayerChar && PlayerChar->GetCurrentHealth() < 85.0f;
+	const EFrontierPickupKind DropKind = (bNeedHealth || (Roll % 3) == 0)
+		? EFrontierPickupKind::SarsaparillaHeal
+		: EFrontierPickupKind::VaultCoinAmmo;
+	if (AFrontierPickupOrb* Orb = AFrontierPickupOrb::SpawnDrop(World, DropKind, KilledEnemy->GetActorLocation()))
+	{
+		Orb->SetActorHiddenInGame(bEnemiesHiddenForAtlas);
+		Pickups.Add(Orb);
+		++PickupsSpawnedCount;
+	}
+}
+
+FVector UFrontierChallengeManager::GetFirstActivePickupLocation() const
+{
+	for (const TObjectPtr<AFrontierPickupOrb>& Orb : Pickups)
+	{
+		if (IsValid(Orb))
+		{
+			return Orb->GetActorLocation();
+		}
+	}
+	return FVector::ZeroVector;
+}
+
 void UFrontierChallengeManager::ClearAllEnemies()
 {
 	ClearAllProjectiles();
+	ClearAllPickups();
 	for (AFrontierEnemyActor* Enemy : Enemies)
 	{
 		if (IsValid(Enemy))
@@ -285,6 +337,13 @@ void UFrontierChallengeManager::SetEnemiesHidden(bool bHide)
 		if (IsValid(Barrel))
 		{
 			Barrel->SetHiddenForAtlas(bHide);
+		}
+	}
+	for (AFrontierPickupOrb* Orb : Pickups)
+	{
+		if (IsValid(Orb))
+		{
+			Orb->SetActorHiddenInGame(bHide);
 		}
 	}
 }
@@ -835,6 +894,50 @@ bool UFrontierChallengeManager::TickRun(
 					}
 				}
 			}
+		}
+	}
+
+	// Tick active combat drop pickups (magnetic auto-collect)
+	for (int32 i = Pickups.Num() - 1; i >= 0; --i)
+	{
+		AFrontierPickupOrb* Orb = Pickups[i];
+		if (!IsValid(Orb))
+		{
+			Pickups.RemoveAtSwap(i);
+			continue;
+		}
+		bool bCollected = false;
+		const bool bAlive = Orb->TickPickup(DeltaSeconds, PlayerLocation, bAllowEnemyAttacks && PlayerChar != nullptr, bCollected);
+		if (bCollected && PlayerChar)
+		{
+			++PickupsCollectedCount;
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::Interact, bMuted);
+			}
+			if (Orb->GetPickupKind() == EFrontierPickupKind::SarsaparillaHeal)
+			{
+				PlayerChar->RestoreArenaVitals(25.0f, 25.0f);
+				ShowCombatBanner(TEXT("拾取秘藏沙士  ·  +25 生命  +25 护盾"), 1.9f, false);
+				if (World)
+				{
+					AFrontierCombatVfx::SpawnImpactSpark(World, PlayerLocation + FVector(0.0f, 0.0f, 35.0f), FLinearColor(0.24f, 0.96f, 0.56f, 1.0f), 26.0f, 0.20f);
+				}
+			}
+			else
+			{
+				RefillCurrentMagazine();
+				PlayerChar->RestoreArenaVitals(0.0f, 30.0f);
+				ShowCombatBanner(TEXT("拾取秘藏金币  ·  弹匣回满  +30 护盾"), 1.9f, false);
+				if (World)
+				{
+					AFrontierCombatVfx::SpawnImpactSpark(World, PlayerLocation + FVector(0.0f, 0.0f, 35.0f), FLinearColor(1.0f, 0.78f, 0.22f, 1.0f), 26.0f, 0.20f);
+				}
+			}
+		}
+		if (!bAlive)
+		{
+			Pickups.RemoveAtSwap(i);
 		}
 	}
 
@@ -1491,6 +1594,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				{
 					bAnyKill = true;
 					++EnemiesKilledNow;
+					MaybeSpawnEnemyDrop(Ev.Enemy, Shooter);
 				}
 				const FVector SparkPos = Ev.HitPoint.IsNearlyZero() ? Ev.Enemy->GetBodyTargetWorld() : Ev.HitPoint;
 				if (World)

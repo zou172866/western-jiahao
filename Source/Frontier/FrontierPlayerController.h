@@ -286,6 +286,9 @@ public:
 	float GetScopeZoomAlpha() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
+	bool IsHoldingScopeBreath() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
 	bool IsEnemyWaveTrack() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
@@ -467,6 +470,7 @@ private:
 
 	float LookSensitivity = 1.0f;
 	float SmoothedFps = 60.0f;
+	float MenuCameraDriftTime = 0.0f;
 
 	TArray<FFrontierDroneScreenMarker> CachedTargetMarkers;
 };

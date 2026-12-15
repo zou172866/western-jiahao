@@ -4,6 +4,7 @@
 #include "FrontierDroneActor.h"
 #include "FrontierEnemyActor.h"
 #include "FrontierExplosiveBarrel.h"
+#include "FrontierPickupOrb.h"
 #include "FrontierPlayerController.h"
 #include "FrontierPortraitStudio.h"
 #include "FrontierPropManager.h"
@@ -1946,6 +1947,14 @@ int32 SFrontierOverlayWidget::OnPaint(
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Tick, ESlateDrawEffect::None, ReticleInk, true, 1.4f);
 				}
 			}
+			if (PC && PC->IsHoldingScopeBreath())
+			{
+				const FVector2D SteadyPos(Center.X - 36.0f, Center.Y + Radius * 0.62f);
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(FVector2D(120.0f, 24.0f), FSlateLayoutTransform(SteadyPos)),
+					TEXT("屏息稳狙"), MakeFont(14.0f, true), ESlateDrawEffect::None, FrontierPalette::Gold);
+			}
 			++LayerId;
 		}
 
@@ -2344,6 +2353,20 @@ int32 SFrontierOverlayWidget::OnPaint(
 							OutDrawElements, LayerId + 2,
 							AllottedGeometry.ToPaintGeometry(FVector2D(4.6f, 4.6f), FSlateLayoutTransform(BPos - FVector2D(2.3f, 2.3f))),
 							WhiteBrush, ESlateDrawEffect::None, FLinearColor(1.0f, 0.44f, 0.08f, 0.96f));
+					}
+				}
+				for (const TObjectPtr<AFrontierPickupOrb>& Orb : Mgr->GetPickupsList())
+				{
+					if (IsValid(Orb))
+					{
+						const FVector2D BPos = ProjectToRadar(Orb->GetActorLocation());
+						const FLinearColor OrbCol = (Orb->GetPickupKind() == EFrontierPickupKind::SarsaparillaHeal)
+							? FLinearColor(0.24f, 0.96f, 0.56f, 0.96f)
+							: FrontierPalette::Gold;
+						FSlateDrawElement::MakeBox(
+							OutDrawElements, LayerId + 2,
+							AllottedGeometry.ToPaintGeometry(FVector2D(4.0f, 4.0f), FSlateLayoutTransform(BPos - FVector2D(2.0f, 2.0f))),
+							WhiteBrush, ESlateDrawEffect::None, OrbCol);
 					}
 				}
 				if (Mode == EFrontierPlayMode::Challenge && !Mgr->IsEnemyWaveTrack())
