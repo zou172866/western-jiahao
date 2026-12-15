@@ -31,6 +31,8 @@ public:
 	/** Advances bolt by DeltaSeconds; returns false if bolt hit cover/player or expired and should be removed. */
 	bool TickBolt(float DeltaSeconds, const FVector& PlayerCenterWorld, bool bPlayerVulnerable, float& OutPlayerDamage);
 
+	FVector GetOriginWorld() const { return SpawnOriginWorld; }
+
 private:
 	void BuildBoltMesh(float RadiusCm, const FLinearColor& Color);
 
@@ -41,6 +43,7 @@ private:
 	TObjectPtr<UPointLightComponent> GlowLight;
 
 	FVector MoveVelocity = FVector::ZeroVector;
+	FVector SpawnOriginWorld = FVector::ZeroVector;
 	FLinearColor BoltColor = FLinearColor(1.0f, 0.35f, 0.1f, 1.0f);
 	float DamageAmount = 12.0f;
 	float ElapsedSec = 0.0f;

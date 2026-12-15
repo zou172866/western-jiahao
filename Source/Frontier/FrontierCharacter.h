@@ -171,6 +171,14 @@ public:
 	bool ApplyArenaDamage(float Amount);
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
+	bool ApplyArenaDamageFrom(float Amount, const FVector& SourceWorldLocation);
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetDirectionalHitAlpha() const { return FMath::Clamp(DirectionalHitRemaining / 0.85f, 0.0f, 1.0f); }
+
+	FVector GetLastDamageSourceWorld() const { return LastDamageSourceWorld; }
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Combat")
 	void RestoreArenaVitals(float HealthAmount, float ShieldAmount);
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -320,4 +328,6 @@ private:
 	float CurrentShield = MaxArenaShield;
 	float TimeSinceDamageSec = 99.0f;
 	float HitFlashAlpha = 0.0f;
+	FVector LastDamageSourceWorld = FVector::ZeroVector;
+	float DirectionalHitRemaining = 0.0f;
 };

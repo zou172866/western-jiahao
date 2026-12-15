@@ -1791,6 +1791,28 @@ bool AFrontierPlayerController::ShouldShowTacticalRadar() const
 	return IsFrontierPlayingMode(PlayMode) && !IsJumpShotActive() && GetSniperScopeOverlayAlpha() < 0.55f;
 }
 
+float AFrontierPlayerController::GetDirectionalHitAlpha() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? Char->GetDirectionalHitAlpha() : 0.0f;
+}
+
+float AFrontierPlayerController::GetDirectionalHitAngleRad() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	if (!Char)
+	{
+		return 0.0f;
+	}
+	const FVector Delta = Char->GetLastDamageSourceWorld() - Char->GetActorLocation();
+	const float YawRad = FMath::DegreesToRadians(GetControlRotation().Yaw);
+	const float CosYaw = FMath::Cos(YawRad);
+	const float SinYaw = FMath::Sin(YawRad);
+	const float FwdDot = Delta.X * CosYaw + Delta.Y * SinYaw;
+	const float RightDot = -Delta.X * SinYaw + Delta.Y * CosYaw;
+	return FMath::Atan2(RightDot, FwdDot);
+}
+
 FString AFrontierPlayerController::GetQualityDisplayLabel() const
 {
 	switch (QualityLevel)

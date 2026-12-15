@@ -105,6 +105,7 @@ AFrontierProjectileActor* AFrontierProjectileActor::SpawnBolt(
 		return nullptr;
 	}
 	Bolt->MoveVelocity = Velocity;
+	Bolt->SpawnOriginWorld = Origin;
 	Bolt->DamageAmount = FMath::Max(1.0f, InDamage);
 	Bolt->BoltColor = InColor;
 	Bolt->MaxLifeSec = FMath::Max(0.4f, InLifeSec);

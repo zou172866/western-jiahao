@@ -342,6 +342,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	bool ShouldShowTacticalRadar() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetDirectionalHitAlpha() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetDirectionalHitAngleRad() const;
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
 	UFrontierChallengeManager* GetChallengeManager() const { return ChallengeManager; }
 	const TArray<FFrontierDroneScreenMarker>& GetCachedTargetMarkers() const { return CachedTargetMarkers; }

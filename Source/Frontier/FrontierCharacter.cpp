@@ -311,6 +311,7 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	CurrentCameraOffsetZ = FMath::Lerp(CurrentCameraOffsetZ, TargetOffsetZ, BlendAlpha);
 
 	HitFlashAlpha = FMath::Max(0.0f, HitFlashAlpha - DtClamped * 2.4f);
+	DirectionalHitRemaining = FMath::Max(0.0f, DirectionalHitRemaining - DtClamped);
 	TimeSinceDamageSec += DtClamped;
 	if (TimeSinceDamageSec >= ShieldRegenDelaySec && CurrentHealth > 0.0f && CurrentShield < MaxArenaShield)
 	{
@@ -766,6 +767,15 @@ void AFrontierCharacter::ResetArenaVitals()
 	CurrentShield = MaxArenaShield;
 	TimeSinceDamageSec = 99.0f;
 	HitFlashAlpha = 0.0f;
+	DirectionalHitRemaining = 0.0f;
+	LastDamageSourceWorld = FVector::ZeroVector;
+}
+
+bool AFrontierCharacter::ApplyArenaDamageFrom(float Amount, const FVector& SourceWorldLocation)
+{
+	LastDamageSourceWorld = SourceWorldLocation;
+	DirectionalHitRemaining = 0.85f;
+	return ApplyArenaDamage(Amount);
 }
 
 bool AFrontierCharacter::ApplyArenaDamage(float Amount)

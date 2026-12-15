@@ -1217,7 +1217,17 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 							SNew(STextBlock)
 							.Text(this, &SFrontierOverlayWidget::GetAmmoText)
 							.Font(MakeFont(19.0f, true))
-							.ColorAndOpacity(FrontierPalette::Ivory)
+							.ColorAndOpacity_Lambda([Owner = OwnerController]()
+							{
+								if (Owner.IsValid() && !Owner->IsActiveWeaponMelee())
+								{
+									const int32 Cur = Owner->GetChallengeAmmo();
+									const int32 MaxA = FMath::Max(1, Owner->GetActiveWeaponMaxAmmo());
+									if (Cur == 0) return FSlateColor(FLinearColor(0.98f, 0.24f, 0.16f, 1.0f));
+									if (Cur <= FMath::Max(1, MaxA / 4)) return FSlateColor(FrontierPalette::HitOrange);
+								}
+								return FSlateColor(FrontierPalette::Ivory);
+							})
 						]
 					]
 				]
@@ -2036,16 +2046,80 @@ int32 SFrontierOverlayWidget::OnPaint(
 			LayerId += 2;
 		}
 
-		// 3. Dynamic Crosshair + Hitmarker + Center Dot
+		// 3. Per-Weapon Dynamic Crosshair + Center Reload Arc + Empty-Mag Prompt + Hitmarker
 		const float FlashRem = Mgr ? Mgr->GetFlashRemaining() : 0.0f;
 		const float HitRem = Mgr ? Mgr->GetHitMarkerRemaining() : 0.0f;
 		const bool bCritMarker = Mgr && Mgr->WasLastHitCritical();
-		if (Mode == EFrontierPlayMode::Challenge || (Mgr && Mgr->GetAliveEnemyCount() > 0))
+		const EFrontierWeaponId CurWeapon = PC ? PC->GetEquippedWeaponId() : EFrontierWeaponId::AWM;
+		const APawn* MovePawn = PC ? PC->GetPawn() : nullptr;
+		const float MoveBloom = MovePawn ? FMath::Clamp(MovePawn->GetVelocity().Size2D() / 900.0f, 0.0f, 1.0f) * 7.5f : 0.0f;
+		const bool bShowCustomCrosshair = (Zoom < 0.6f) && (Mode == EFrontierPlayMode::Challenge || (Mgr && Mgr->GetAliveEnemyCount() > 0) || CurWeapon != EFrontierWeaponId::AWM);
+
+		if (bShowCustomCrosshair)
 		{
-			const float Gap = 6.0f + FlashRem * 60.0f;
-			const FVector2D Dirs[4] = { FVector2D(1,0), FVector2D(0,1), FVector2D(-1,0), FVector2D(0,-1) };
-			if (Zoom < 0.6f)
+			if (CurWeapon == EFrontierWeaponId::CoachShotgun)
 			{
+				// Wide western shotgun spread corner brackets reflecting pellet cone
+				const float R = 19.0f + MoveBloom + FlashRem * 65.0f;
+				const float Arm = 7.5f;
+				const FVector2D Corners[4] = { FVector2D(1,1), FVector2D(-1,1), FVector2D(-1,-1), FVector2D(1,-1) };
+				for (int32 i = 0; i < 4; ++i)
+				{
+					const FVector2D C = Corners[i];
+					TArray<FVector2D> Brk = {
+						Center + FVector2D(C.X * R, C.Y * (R - Arm)),
+						Center + FVector2D(C.X * R, C.Y * R),
+						Center + FVector2D(C.X * (R - Arm), C.Y * R)
+					};
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Brk, ESlateDrawEffect::None, FrontierPalette::Ink, true, 4.0f);
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Brk, ESlateDrawEffect::None, FrontierPalette::Gold, true, 2.0f);
+				}
+			}
+			else if (CurWeapon == EFrontierWeaponId::RailRifle)
+			{
+				// Sleek horizontal electric-cyan rail accelerator brackets [  .  ]
+				const float W = 16.0f + MoveBloom * 0.6f + FlashRem * 55.0f;
+				const float H = 7.0f;
+				const TArray<FVector2D> LeftBrk = {
+					Center + FVector2D(-W + 4.0f, -H),
+					Center + FVector2D(-W, -H),
+					Center + FVector2D(-W, H),
+					Center + FVector2D(-W + 4.0f, H)
+				};
+				const TArray<FVector2D> RightBrk = {
+					Center + FVector2D(W - 4.0f, -H),
+					Center + FVector2D(W, -H),
+					Center + FVector2D(W, H),
+					Center + FVector2D(W - 4.0f, H)
+				};
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LeftBrk, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.8f);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), RightBrk, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.8f);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), LeftBrk, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), RightBrk, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
+			}
+			else if (CurWeapon == EFrontierWeaponId::PlungerDetonator)
+			{
+				// Demolition blast diamond reticle
+				const float D = 12.0f + FlashRem * 45.0f;
+				DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, Center, D, FrontierPalette::Ink, 3.8f);
+				DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, Center, D, FrontierPalette::HitOrange, 2.0f);
+			}
+			else if (CurWeapon == EFrontierWeaponId::Knife)
+			{
+				// Compact melee slash chevrons <  >
+				const float K = 11.0f + FlashRem * 28.0f;
+				const TArray<FVector2D> LChev = { Center + FVector2D(-K, -6.0f), Center + FVector2D(-K - 5.0f, 0.0f), Center + FVector2D(-K, 6.0f) };
+				const TArray<FVector2D> RChev = { Center + FVector2D(K, -6.0f), Center + FVector2D(K + 5.0f, 0.0f), Center + FVector2D(K, 6.0f) };
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LChev, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.6f);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), RChev, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.6f);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), LChev, ESlateDrawEffect::None, FrontierPalette::Gold, true, 1.8f);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), RChev, ESlateDrawEffect::None, FrontierPalette::Gold, true, 1.8f);
+			}
+			else
+			{
+				// Precision 4-tick firearm reticle with dynamic movement & recoil bloom
+				const float Gap = 6.0f + MoveBloom + FlashRem * 60.0f;
+				const FVector2D Dirs[4] = { FVector2D(1,0), FVector2D(0,1), FVector2D(-1,0), FVector2D(0,-1) };
 				for (int32 i = 0; i < 4; ++i)
 				{
 					TArray<FVector2D> Seg = { Center + Dirs[i] * Gap, Center + Dirs[i] * (Gap + 11.0f) };
@@ -2053,6 +2127,7 @@ int32 SFrontierOverlayWidget::OnPaint(
 					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Seg, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
 				}
 			}
+
 			if (HitRem > 0.0f)
 			{
 				const float InnerR = bCritMarker ? 8.0f : 10.0f;
@@ -2071,11 +2146,67 @@ int32 SFrontierOverlayWidget::OnPaint(
 			LayerId += 3;
 		}
 
-		// 1b. Soft 3-step Crimson Edge Damage Vignette (flashes when player takes enemy damage)
-		const float HitFlash = PC ? PC->GetPlayerHitFlashAlpha() : 0.0f;
-		if (HitFlash > 0.02f)
+		// 3a. Center-Reticle Reload Progress Bar & Empty-Mag [R 换弹] Prompt
+		if (PC && Mgr && Zoom < 0.6f && !PC->IsActiveWeaponMelee())
 		{
-			const float BaseA = FMath::Clamp(HitFlash * 0.36f, 0.0f, 0.38f);
+			const float ReloadRem = Mgr->GetReloadRemaining();
+			if (ReloadRem > 0.0f)
+			{
+				const float ReloadTot = FMath::Max(0.25f, Mgr->GetActiveReloadDuration());
+				const float Progress = FMath::Clamp(1.0f - (ReloadRem / ReloadTot), 0.0f, 1.0f);
+				const float BarW = 72.0f;
+				const float BarH = 5.0f;
+				const FVector2D BarTL(Center.X - BarW * 0.5f, Center.Y + 28.0f);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(FVector2D(BarW + 2.0f, BarH + 2.0f), FSlateLayoutTransform(BarTL - FVector2D(1.0f, 1.0f))),
+					WhiteBrush, ESlateDrawEffect::None, FrontierPalette::Ink);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1,
+					AllottedGeometry.ToPaintGeometry(FVector2D(BarW * Progress, BarH), FSlateLayoutTransform(BarTL)),
+					WhiteBrush, ESlateDrawEffect::None, FrontierPalette::Gold);
+				LayerId += 2;
+			}
+			else if (PC->GetChallengeAmmo() == 0)
+			{
+				const FVector2D PromptPos(Center.X - 30.0f, Center.Y + 26.0f);
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(FVector2D(100.0f, 22.0f), FSlateLayoutTransform(PromptPos + FVector2D(1.0f, 1.0f))),
+					TEXT("按 R 换弹"), MakeFont(12.0f, true), ESlateDrawEffect::None, FrontierPalette::Ink);
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
+					AllottedGeometry.ToPaintGeometry(FVector2D(100.0f, 22.0f), FSlateLayoutTransform(PromptPos)),
+					TEXT("按 R 换弹"), MakeFont(12.0f, true), ESlateDrawEffect::None, FrontierPalette::HitOrange);
+				LayerId += 2;
+			}
+		}
+
+		// 3a-2. 360-Degree Directional Crimson Hit Indicator Chevron Around Crosshair
+		const float DirHitAlpha = PC ? PC->GetDirectionalHitAlpha() : 0.0f;
+		if (DirHitAlpha > 0.02f)
+		{
+			const float Angle = PC->GetDirectionalHitAngleRad();
+			const FVector2D Radial(FMath::Sin(Angle), -FMath::Cos(Angle));
+			const FVector2D Tang(-Radial.Y, Radial.X);
+			const float RingR = 56.0f;
+			const FVector2D Tip = Center + Radial * (RingR + 13.0f);
+			const FVector2D WingL = Center + Radial * RingR - Tang * 11.0f;
+			const FVector2D WingR = Center + Radial * RingR + Tang * 11.0f;
+			const TArray<FVector2D> Chev = { WingL, Tip, WingR };
+			const FLinearColor HitRed(0.98f, 0.16f, 0.10f, FMath::Clamp(DirHitAlpha * 0.95f, 0.0f, 0.95f));
+			const FLinearColor HitShadow(0.05f, 0.01f, 0.01f, DirHitAlpha * 0.65f);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Chev, ESlateDrawEffect::None, HitShadow, true, 6.5f);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Chev, ESlateDrawEffect::None, HitRed, true, 3.6f);
+			LayerId += 2;
+		}
+
+		// 1b. Soft 3-step Crimson Edge Damage Vignette + Low-HP (<30%) Subtle Heartbeat Pulse
+		const float HitFlash = PC ? PC->GetPlayerHitFlashAlpha() : 0.0f;
+		const float HpFrac = PC ? PC->GetPlayerHealthFraction() : 1.0f;
+		const float LowHpPulse = (HpFrac > 0.0f && HpFrac <= 0.30f)
+			? (0.28f + 0.18f * FMath::Sin(static_cast<float>(FPlatformTime::Seconds()) * 5.2f))
+			: 0.0f;
+		const float VignetteIntensity = FMath::Max(HitFlash, LowHpPulse);
+		if (VignetteIntensity > 0.02f)
+		{
+			const float BaseA = FMath::Clamp(VignetteIntensity * 0.36f, 0.0f, 0.40f);
 			const float Bands[3] = { 62.0f, 34.0f, 14.0f };
 			const float Weights[3] = { 0.22f, 0.42f, 0.75f };
 			for (int32 b = 0; b < 3; ++b)

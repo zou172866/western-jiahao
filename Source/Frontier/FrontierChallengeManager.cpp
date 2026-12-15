@@ -534,7 +534,7 @@ bool UFrontierChallengeManager::TickRun(
 			{
 				if (PlayerChar)
 				{
-					const bool bFatal = PlayerChar->ApplyArenaDamage(AttackEv.Damage);
+					const bool bFatal = PlayerChar->ApplyArenaDamageFrom(AttackEv.Damage, AttackEv.Origin);
 					++PlayerDamageEventsCount;
 					if (AudioSynth)
 					{
@@ -596,7 +596,7 @@ bool UFrontierChallengeManager::TickRun(
 		const bool bAlive = Bolt->TickBolt(DeltaSeconds, PlayerLocation, bAllowEnemyAttacks && PlayerChar != nullptr, BoltDamage);
 		if (BoltDamage > 0.0f && PlayerChar)
 		{
-			const bool bFatal = PlayerChar->ApplyArenaDamage(BoltDamage);
+			const bool bFatal = PlayerChar->ApplyArenaDamageFrom(BoltDamage, Bolt->GetOriginWorld());
 			++PlayerDamageEventsCount;
 			if (AudioSynth)
 			{
