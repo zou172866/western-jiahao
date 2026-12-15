@@ -156,6 +156,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
 	float GetPlungerDepressAlpha() const { return PlungerDepressAlpha; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	int32 GetMeleeComboStep() const { return MeleeComboStep; }
+
 	FVector GetMuzzleWorldLocation() const;
 	void TriggerCameraFovPunch(float Degrees);
 
@@ -274,6 +277,8 @@ private:
 	float SwitchDrawRemaining = 0.0f;
 	float MeleeSwingAlpha = 0.0f;
 	bool bMeleeHeavySwing = false;
+	int32 MeleeComboStep = 0;
+	float MeleeComboResetTimer = 0.0f;
 	float PlungerDepressAlpha = 0.0f;
 	bool bCapturedPlungerBaseHandle = false;
 	FTransform BasePlungerHandleTransform = FTransform::Identity;

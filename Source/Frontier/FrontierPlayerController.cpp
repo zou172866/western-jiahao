@@ -1776,6 +1776,11 @@ bool AFrontierPlayerController::WasDefeatedByHealth() const
 	return ChallengeManager && ChallengeManager->WasDefeatedByHealth();
 }
 
+int32 AFrontierPlayerController::GetKillStreakCount() const
+{
+	return ChallengeManager ? ChallengeManager->GetKillStreakCount() : 0;
+}
+
 FString AFrontierPlayerController::GetQualityDisplayLabel() const
 {
 	switch (QualityLevel)

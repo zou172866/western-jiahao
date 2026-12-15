@@ -103,7 +103,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	bool WasDefeatedByHealth() const { return bDefeatedByPlayerHealth; }
 
-	void ShowCombatBanner(const FString& Text, float DurationSec = 3.0f);
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetKillStreakCount() const { return KillStreakCount; }
+
+	void ShowCombatBanner(const FString& Text, float DurationSec = 3.0f, bool bHighPriority = false);
 
 	bool WasLastHitCritical() const { return bLastHitCritical; }
 	const TArray<FFrontierDamagePopup>& GetDamagePopups() const { return DamagePopups; }
@@ -135,6 +138,7 @@ public:
 	int32 GetAccuracyPercent() const { return FMath::RoundToInt(100.0f * static_cast<float>(Cleared) / static_cast<float>(FMath::Max(1, Attempts))); }
 
 private:
+	void RegisterArenaKills(int32 KillsAdded);
 	void EnsureDronesSpawned();
 	void UpdateAllDronePoses();
 	void SpawnEnemyWave(int32 InWaveIndex);
@@ -177,7 +181,10 @@ private:
 	int32 VfxSpawnCount = 0;
 	int32 ProjectilesSpawnedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
+	int32 KillStreakCount = 0;
+	float KillStreakWindowSec = 0.0f;
 	bool bDefeatedByPlayerHealth = false;
+	bool bBannerIsHighPriority = false;
 	FString CombatBannerText;
 	float CombatBannerRemaining = 0.0f;
 	TArray<FFrontierDamagePopup> DamagePopups;

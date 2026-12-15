@@ -1032,6 +1032,77 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 				]
 			]
 
+			// Bottom-right 8-slot quick weapon dock (1 AWM .. 0 C4, 3 Knife)
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Bottom)
+			.Padding(FMargin(0.0f, 0.0f, 28.0f, 88.0f))
+			[
+				SNew(SHorizontalBox)
+				.Visibility_Lambda([Owner = OwnerController, ShotActive]()
+				{
+					if (ShotActive()) return EVisibility::Collapsed;
+					if (Owner.IsValid() && Owner->GetSniperScopeOverlayAlpha() > 0.55f) return EVisibility::Collapsed;
+					return EVisibility::HitTestInvisible;
+				})
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::AWM) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("1 AWM"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::AWM) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Revolver) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("5 左轮"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Revolver) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Winchester) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("6 连珠"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Winchester) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::CoachShotgun) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("7 霰弹"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::CoachShotgun) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Gatling) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("8 加特林"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Gatling) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::RailRifle) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("9 磁轨"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::RailRifle) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::PlungerDetonator) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("0 C4"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::PlungerDetonator) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(2.0f, 0.0f))
+				[
+					SNew(SBorder).BorderImage(WhiteBrush)
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Knife) ? FrontierPalette::Gold : FrontierPalette::InkHud; })
+					.Padding(FMargin(7.0f, 3.0f))
+					[ SNew(STextBlock).Text(FText::FromString(TEXT("3 刀"))).Font(MakeFont(11.0f, true)).ColorAndOpacity_Lambda([Owner = OwnerController]() { return (Owner.IsValid() && Owner->GetEquippedWeaponId() == EFrontierWeaponId::Knife) ? FrontierPalette::Ink : FrontierPalette::Ivory; }) ]
+				]
+			]
+
 			// Bottom-right Jiahao weapon/knife & ammo bar
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Right)

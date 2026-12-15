@@ -642,6 +642,8 @@ void AFrontierCharacter::SetEquippedWeapon(EFrontierWeaponId InWeaponId)
 	RecoilKick = 0.0f;
 	MeleeSwingAlpha = 0.0f;
 	bMeleeHeavySwing = false;
+	MeleeComboStep = 0;
+	MeleeComboResetTimer = 0.0f;
 	PlungerDepressAlpha = 0.0f;
 	SwitchDrawRemaining = 0.22f;
 	ApplyLoadoutVisuals();
@@ -814,6 +816,8 @@ void AFrontierCharacter::TriggerWeaponRecoil()
 	{
 		MeleeSwingAlpha = 1.0f;
 		bMeleeHeavySwing = false;
+		MeleeComboStep = (MeleeComboResetTimer > 0.0f) ? ((MeleeComboStep + 1) % 3) : 0;
+		MeleeComboResetTimer = 1.25f;
 		TriggerCameraFovPunch(1.4f);
 	}
 	else if (Spec.bIsSkeletalWeapon)
@@ -865,6 +869,8 @@ void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
 	GaitWeight = 0.0f;
 	MeleeSwingAlpha = 0.0f;
 	bMeleeHeavySwing = false;
+	MeleeComboStep = 0;
+	MeleeComboResetTimer = 0.0f;
 	PlungerDepressAlpha = 0.0f;
 	SwitchDrawRemaining = 0.0f;
 	MuzzleFlashRemaining = 0.0f;
@@ -924,6 +930,14 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 	ScopeZoomAlpha = FMath::Lerp(ScopeZoomAlpha, bAllowAim ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 19.0f));
 	RecoilKick *= FMath::Exp(-Dt * 11.0f);
 	MeleeSwingAlpha = FMath::Max(0.0f, MeleeSwingAlpha - Dt * (bMeleeHeavySwing ? 2.4f : 3.4f));
+	if (MeleeComboResetTimer > 0.0f)
+	{
+		MeleeComboResetTimer = FMath::Max(0.0f, MeleeComboResetTimer - Dt);
+		if (MeleeComboResetTimer <= 0.0f)
+		{
+			MeleeComboStep = 0;
+		}
+	}
 	PlungerDepressAlpha = FMath::Max(0.0f, PlungerDepressAlpha - Dt * 2.5f);
 	CameraFovPunchDeg *= FMath::Exp(-Dt * 14.0f);
 
@@ -968,7 +982,12 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 
 		const float SwayRight = FMath::Sin(GaitPhase) * 0.6f * GaitWeight;
 		const float SwayUp = FMath::Cos(GaitPhase * 2.0f) * 0.35f * GaitWeight + 0.082f * FMath::Sin(GaitPhase);
-		const float KickBack = RecoilKick * 1.7f;
+		const bool bIsGatling = (EquippedWeaponId == EFrontierWeaponId::Gatling);
+		const bool bIsPunchFlip = (EquippedWeaponId == EFrontierWeaponId::Revolver || EquippedWeaponId == EFrontierWeaponId::CoachShotgun);
+		const bool bIsRailGun = (EquippedWeaponId == EFrontierWeaponId::RailRifle);
+		const float KickBack = RecoilKick * (bIsRailGun ? 3.1f : (bIsGatling ? 1.15f : 1.75f));
+		const float GatlingRumble = bIsGatling ? (FMath::Sin(GaitPhase * 28.0f + RecoilKick * 16.0f) * RecoilKick * 2.2f) : 0.0f;
+		const float RecoilPitchDeg = RecoilKick * (bIsPunchFlip ? 10.8f : (bIsRailGun ? 3.2f : 5.3f));
 
 		// ADS shifts non-scoped guns slightly inward/upward; scoped weapons tuck down as scope vignette opens
 		const float AdsShiftY = Spec.bHasSniperScope ? 0.0f : (-5.8f * ScopeZoomAlpha);
@@ -989,12 +1008,12 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 
 		const FVector LocalPos(
 			22.2f + AdsShiftX - KickBack,
-			14.8f + AdsShiftY + SwayRight,
-			-11.6f - 8.2f * Dip - 9.0f * DrawDip + AdsShiftZ + SwayUp);
+			14.8f + AdsShiftY + SwayRight + GatlingRumble * 0.25f,
+			-11.6f - 8.2f * Dip - 9.0f * DrawDip + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
 		const FRotator LocalRot(
-			1.6f + 5.3f * RecoilKick - 16.0f * Dip - 18.0f * DrawDip + InspectPitch,
+			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip + InspectPitch,
 			-7.9f + InspectYaw,
-			-17.8f * Dip + InspectRoll - 10.5f * SlideRollAlpha);
+			-17.8f * Dip + InspectRoll - 10.5f * SlideRollAlpha + GatlingRumble);
 
 		WeaponPivot->SetRelativeLocation(LocalPos);
 		WeaponPivot->SetRelativeRotation(LocalRot);
@@ -1008,36 +1027,82 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 			PlungerMesh->SetBoneTransformByName(FName(TEXT("Handle")), HandleXform, EBoneSpaces::ComponentSpace);
 		}
 
-		// Drive Knife slash & inspect spin
+		// Drive Knife alternating 1-2-3 combo slashes & per-skin unique F inspect flourishes
 		if (bShowKnife && KnifePivot)
 		{
 			const float SwingU = 1.0f - MeleeSwingAlpha;
 			const float SlashArc = (MeleeSwingAlpha > 0.0f) ? FMath::Sin(PI * SwingU) : 0.0f;
 			float SpinYaw = 0.0f;
+			float SpinPitch = 0.0f;
+			float SpinRoll = 0.0f;
+			FVector InspectFloatOffset = FVector::ZeroVector;
 			if (ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
 			{
 				const float U = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
-				SpinYaw = 360.0f * FMath::SmoothStep(0.1f, 0.9f, U);
+				const float SmoothU = FMath::SmoothStep(0.08f, 0.92f, U);
+				const float Env = FMath::Sin(PI * U);
+				switch (EquippedKnifeSkinId)
+				{
+				case EFrontierKnifeSkinId::Butterfly:
+				case EFrontierKnifeSkinId::Karambit:
+					SpinYaw = 720.0f * SmoothU;
+					SpinRoll = 360.0f * SmoothU;
+					break;
+				case EFrontierKnifeSkinId::Katana:
+					SpinPitch = 28.0f * Env;
+					SpinYaw = 180.0f * SmoothU;
+					break;
+				case EFrontierKnifeSkinId::Kunai:
+					SpinRoll = 1080.0f * SmoothU;
+					break;
+				default: // Phase / Scythe harmonic flourish
+					SpinYaw = 360.0f * SmoothU;
+					SpinPitch = 18.0f * Env;
+					InspectFloatOffset = FVector(0.0f, 0.0f, 18.0f * Env);
+					break;
+				}
 			}
 			else if (bMeleeHeavySwing && MeleeSwingAlpha > 0.0f)
 			{
 				SpinYaw = 360.0f * SwingU;
 			}
+			else if (!bMeleeHeavySwing && MeleeSwingAlpha > 0.0f && MeleeComboStep == 2)
+			{
+				SpinYaw = 360.0f * SwingU;
+			}
 
-			const FVector SwingOffset = bMeleeHeavySwing
-				? FVector(46.0f * SlashArc, -95.0f * SlashArc, 14.0f * SlashArc)
-				: FVector(34.0f * SlashArc, -76.0f * SlashArc, -18.0f * SlashArc);
-			const FRotator SwingRot(
-				-48.0f * SlashArc,
-				-64.0f * SlashArc + SpinYaw,
-				-38.0f * SlashArc);
+			FVector SwingOffset = FVector::ZeroVector;
+			FRotator SwingRot = FRotator::ZeroRotator;
+			if (bMeleeHeavySwing)
+			{
+				SwingOffset = FVector(46.0f * SlashArc, -95.0f * SlashArc, 14.0f * SlashArc);
+				SwingRot = FRotator(-48.0f * SlashArc, -64.0f * SlashArc + SpinYaw, -38.0f * SlashArc);
+			}
+			else if (MeleeComboStep == 1)
+			{
+				SwingOffset = FVector(38.0f * SlashArc, 58.0f * SlashArc, 10.0f * SlashArc);
+				SwingRot = FRotator(-32.0f * SlashArc, 62.0f * SlashArc + SpinYaw, 34.0f * SlashArc);
+			}
+			else if (MeleeComboStep == 2)
+			{
+				SwingOffset = FVector(44.0f * SlashArc, -42.0f * SlashArc, 22.0f * SlashArc);
+				SwingRot = FRotator(-56.0f * SlashArc, -35.0f * SlashArc + SpinYaw, -24.0f * SlashArc);
+			}
+			else
+			{
+				SwingOffset = FVector(34.0f * SlashArc, -76.0f * SlashArc, -18.0f * SlashArc);
+				SwingRot = FRotator(-48.0f * SlashArc, -64.0f * SlashArc + SpinYaw, -38.0f * SlashArc);
+			}
+			SwingRot.Pitch += SpinPitch;
+			SwingRot.Roll += SpinRoll;
 
-			KnifePivot->SetRelativeLocation(Spec.MeshLocalLocation + SwingOffset);
+			KnifePivot->SetRelativeLocation(Spec.MeshLocalLocation + SwingOffset + InspectFloatOffset);
 			KnifePivot->SetRelativeRotation(Spec.MeshLocalRotation + SwingRot);
 			if (RightHandMesh)
 			{
+				const float HandYawMul = (MeleeComboStep == 1 && !bMeleeHeavySwing) ? 42.0f : -44.0f;
 				RightHandMesh->SetRelativeLocation(Spec.RightHandLocation + SwingOffset * 0.72f);
-				RightHandMesh->SetRelativeRotation(Spec.RightHandRotation + FRotator(-32.0f * SlashArc, -44.0f * SlashArc, -24.0f * SlashArc));
+				RightHandMesh->SetRelativeRotation(Spec.RightHandRotation + FRotator(-32.0f * SlashArc, HandYawMul * SlashArc, -24.0f * SlashArc));
 			}
 		}
 

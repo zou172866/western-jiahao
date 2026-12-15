@@ -103,10 +103,41 @@ void UFrontierChallengeManager::SetEnemiesHidden(bool bHide)
 	}
 }
 
-void UFrontierChallengeManager::ShowCombatBanner(const FString& Text, float DurationSec)
+void UFrontierChallengeManager::ShowCombatBanner(const FString& Text, float DurationSec, bool bHighPriority)
 {
+	if (!bHighPriority && bBannerIsHighPriority && CombatBannerRemaining > 0.0f)
+	{
+		return;
+	}
 	CombatBannerText = Text;
 	CombatBannerRemaining = FMath::Max(0.2f, DurationSec);
+	bBannerIsHighPriority = bHighPriority;
+}
+
+void UFrontierChallengeManager::RegisterArenaKills(int32 KillsAdded)
+{
+	if (KillsAdded <= 0)
+	{
+		return;
+	}
+	KillStreakCount += KillsAdded;
+	KillStreakWindowSec = 4.6f;
+	if (KillStreakCount == 2)
+	{
+		ShowCombatBanner(TEXT("双杀连破！  ·  DOUBLE KILL"), 2.2f, false);
+	}
+	else if (KillStreakCount == 3)
+	{
+		ShowCombatBanner(TEXT("三连击破！  ·  TRIPLE KILL"), 2.4f, false);
+	}
+	else if (KillStreakCount == 4)
+	{
+		ShowCombatBanner(TEXT("四杀狂潮！  ·  QUADRA KILL"), 2.6f, false);
+	}
+	else if (KillStreakCount >= 5)
+	{
+		ShowCombatBanner(FString::Printf(TEXT("荒野无双！  ·  %d 连破！"), KillStreakCount), 2.8f, false);
+	}
 }
 
 AFrontierEnemyActor* UFrontierChallengeManager::SpawnSingleEnemy(uint8 KindValue, const FVector& SpawnLoc, int32 SlotIdx)
@@ -233,6 +264,9 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	HitMarkerRemaining = 0.0f;
 	bLastHitCritical = false;
 	bDefeatedByPlayerHealth = false;
+	bBannerIsHighPriority = false;
+	KillStreakCount = 0;
+	KillStreakWindowSec = 0.0f;
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
 	DamagePopups.Reset();
@@ -283,6 +317,9 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	HitMarkerRemaining = 0.0f;
 	bLastHitCritical = false;
 	bDefeatedByPlayerHealth = false;
+	bBannerIsHighPriority = false;
+	KillStreakCount = 0;
+	KillStreakWindowSec = 0.0f;
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
 	DamagePopups.Reset();
@@ -315,6 +352,9 @@ void UFrontierChallengeManager::RestoreState(
 	HitMarkerRemaining = 0.0f;
 	bLastHitCritical = false;
 	bDefeatedByPlayerHealth = false;
+	bBannerIsHighPriority = false;
+	KillStreakCount = 0;
+	KillStreakWindowSec = 0.0f;
 	CombatBannerRemaining = 0.0f;
 	CombatBannerText.Reset();
 	DamagePopups.Reset();
@@ -408,6 +448,18 @@ bool UFrontierChallengeManager::TickRun(
 	if (CombatBannerRemaining > 0.0f)
 	{
 		CombatBannerRemaining = FMath::Max(0.0f, CombatBannerRemaining - DeltaSeconds);
+		if (CombatBannerRemaining <= 0.0f)
+		{
+			bBannerIsHighPriority = false;
+		}
+	}
+	if (KillStreakWindowSec > 0.0f)
+	{
+		KillStreakWindowSec = FMath::Max(0.0f, KillStreakWindowSec - DeltaSeconds);
+		if (KillStreakWindowSec <= 0.0f)
+		{
+			KillStreakCount = 0;
+		}
 	}
 	CooldownRemaining = FMath::Max(0.0f, CooldownRemaining - DeltaSeconds);
 	FlashRemaining = FMath::Max(0.0f, FlashRemaining - DeltaSeconds);
@@ -462,7 +514,7 @@ bool UFrontierChallengeManager::TickRun(
 
 		if (Enemy->ConsumeJustEnraged())
 		{
-			ShowCombatBanner(TEXT("铜日统领 · 狂暴阶段！小心五连火球弹幕！"), 3.6f);
+			ShowCombatBanner(TEXT("铜日统领 · 狂暴阶段！小心五连火球弹幕！"), 3.6f, true);
 			if (AudioSynth)
 			{
 				AudioSynth->PlayCue(World, EFrontierSfxCue::NextWave, bMuted);
@@ -1051,12 +1103,14 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	{
 		bAnyHit = true;
 		bAnyKill = true;
+		int32 DronesKilledNow = 0;
 		for (AFrontierDroneActor* HitDrone : HitDrones)
 		{
 			if (IsValid(HitDrone) && HitDrone->IsDroneActive())
 			{
 				const FVector DronePos = HitDrone->GetTargetCenterWorld();
 				HitDrone->SetDroneActive(false);
+				++DronesKilledNow;
 				if (World && AFrontierCombatVfx::SpawnImpactSpark(World, DronePos, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), 42.0f, 0.22f))
 				{
 					++VfxSpawnCount;
@@ -1067,6 +1121,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				}
 			}
 		}
+		RegisterArenaKills(DronesKilledNow);
 		if (!IsEnemyWaveTrack())
 		{
 			if (Cleared >= Goal)
@@ -1083,6 +1138,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	if (EnemyHits.Num() > 0)
 	{
 		bAnyHit = true;
+		int32 EnemiesKilledNow = 0;
 		for (const FEnemyHitEvent& Ev : EnemyHits)
 		{
 			if (IsValid(Ev.Enemy) && Ev.Enemy->IsEnemyAlive())
@@ -1097,6 +1153,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				if (bKilled)
 				{
 					bAnyKill = true;
+					++EnemiesKilledNow;
 				}
 				const FVector SparkPos = Ev.HitPoint.IsNearlyZero() ? Ev.Enemy->GetBodyTargetWorld() : Ev.HitPoint;
 				if (World)
@@ -1128,6 +1185,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				}
 			}
 		}
+		RegisterArenaKills(EnemiesKilledNow);
 		if (bChallengeMode && IsEnemyWaveTrack())
 		{
 			if (Cleared >= Goal)
