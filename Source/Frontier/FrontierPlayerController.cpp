@@ -2000,6 +2000,16 @@ int32 AFrontierPlayerController::GetKillStreakCount() const
 	return ChallengeManager ? ChallengeManager->GetKillStreakCount() : 0;
 }
 
+float AFrontierPlayerController::GetKillStreakWindowFraction() const
+{
+	return ChallengeManager ? ChallengeManager->GetKillStreakWindowFraction() : 0.0f;
+}
+
+FString AFrontierPlayerController::GetRunRankTitle() const
+{
+	return ChallengeManager ? ChallengeManager->GetRunRankTitle() : FString();
+}
+
 bool AFrontierPlayerController::ShouldShowTacticalRadar() const
 {
 	return IsFrontierPlayingMode(PlayMode) && !IsJumpShotActive() && GetSniperScopeOverlayAlpha() < 0.55f;

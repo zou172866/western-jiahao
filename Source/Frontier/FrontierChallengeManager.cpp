@@ -632,6 +632,9 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	KillStreakCount = 0;
 	RunHeadshots = 0;
 	RunMaxKillStreak = 0;
+	RunIntercepts = 0;
+	RunAirborneTrickshots = 0;
+	RunRailMultiHits = 0;
 	RunTotalDamage = 0.0f;
 	RunDamageTaken = 0.0f;
 	KillStreakWindowSec = 0.0f;
@@ -698,6 +701,9 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	KillStreakCount = 0;
 	RunHeadshots = 0;
 	RunMaxKillStreak = 0;
+	RunIntercepts = 0;
+	RunAirborneTrickshots = 0;
+	RunRailMultiHits = 0;
 	RunTotalDamage = 0.0f;
 	RunDamageTaken = 0.0f;
 	KillStreakWindowSec = 0.0f;
@@ -738,6 +744,9 @@ void UFrontierChallengeManager::RestoreState(
 	KillStreakCount = 0;
 	RunHeadshots = 0;
 	RunMaxKillStreak = 0;
+	RunIntercepts = 0;
+	RunAirborneTrickshots = 0;
+	RunRailMultiHits = 0;
 	RunTotalDamage = 0.0f;
 	RunDamageTaken = 0.0f;
 	KillStreakWindowSec = 0.0f;
@@ -1809,6 +1818,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				Bolt->Destroy();
 				++InterceptedNow;
 				++ProjectilesInterceptedCount;
+				++RunIntercepts;
 				if (World)
 				{
 					if (AFrontierCombatVfx::SpawnImpactSpark(World, BoltLoc, FLinearColor(0.24f, 0.94f, 1.0f, 1.0f), 32.0f, 0.22f))
@@ -1864,6 +1874,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				if (bAirborneTrickshot)
 				{
 					++AirborneTrickshotsCount;
+					++RunAirborneTrickshots;
 					bAnyCrit = true;
 				}
 				const FString BirdWepTag = bAirborneTrickshot
@@ -1929,6 +1940,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				{
 					EffectiveBaseDmg *= 1.25f;
 					++AirborneTrickshotsCount;
+					++RunAirborneTrickshots;
 					bAnyCrit = true;
 				}
 				const int32 DisplayDmg = FMath::RoundToInt(EffectiveBaseDmg * (Ev.bHeadshot ? 2.0f : 1.0f));
@@ -2021,6 +2033,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 		if (ActiveWeaponId == EFrontierWeaponId::RailRifle && EnemyHits.Num() >= 2)
 		{
 			++RailMultiHitsCount;
+			++RunRailMultiHits;
 			bAnyCrit = true;
 			if (Shooter)
 			{
@@ -2091,6 +2104,35 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	}
 
 	return true;
+}
+
+FString UFrontierChallengeManager::GetRunRankTitle() const
+{
+	if (!DidWin())
+	{
+		return FString();
+	}
+	if (IsEnemyWaveTrack())
+	{
+		if (ElapsedSec <= 95.0f || (RunHeadshots >= 6 && RunDamageTaken <= 80.0f))
+		{
+			return TEXT("S 级 · 黄金神枪手");
+		}
+		if (ElapsedSec <= 135.0f || RunHeadshots >= 3)
+		{
+			return TEXT("A 级 · 边疆悍将");
+		}
+		return TEXT("B 级 · 圣城游侠");
+	}
+	if (ElapsedSec <= 16.0f)
+	{
+		return TEXT("S 级 · 黄金神枪手");
+	}
+	if (ElapsedSec <= 28.0f)
+	{
+		return TEXT("A 级 · 边疆悍将");
+	}
+	return TEXT("B 级 · 圣城游侠");
 }
 
 void UFrontierChallengeManager::EvaluateAimTargetLock(AFrontierCharacter* Shooter, bool& OutTargetLocked, bool& OutHeadshotLocked) const

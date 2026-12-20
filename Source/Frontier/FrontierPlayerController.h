@@ -373,6 +373,12 @@ public:
 	int32 GetKillStreakCount() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetKillStreakWindowFraction() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	FString GetRunRankTitle() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	bool ShouldShowTacticalRadar() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")

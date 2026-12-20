@@ -2715,6 +2715,40 @@ int32 SFrontierOverlayWidget::OnPaint(
 			}
 		}
 
+		// 3d. Bottom-Right Active Kill-Streak Combo Chip (连破 ×N + depleting combo timer bar)
+		if (PC && Zoom < 0.55f && PC->GetKillStreakCount() >= 2 && PC->GetKillStreakWindowFraction() > 0.02f)
+		{
+			const int32 Streak = PC->GetKillStreakCount();
+			const float Frac = PC->GetKillStreakWindowFraction();
+			const FString StreakLabel = FString::Printf(TEXT("连破  ×%d"), Streak);
+			const FSlateFontInfo StreakFont = MakeFont(13.5f, true);
+			const FVector2D SSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(StreakLabel, StreakFont);
+			const float ChipW = FMath::Max(104.0f, SSize.X + 26.0f);
+			const float ChipH = 28.0f;
+			const FVector2D ChipPos(Size.X - 28.0f - ChipW, Size.Y - 166.0f);
+			const FLinearColor StreakBorder = (Streak >= 4)
+				? FLinearColor(1.0f, 0.30f, 0.12f, 0.96f)
+				: FrontierPalette::Gold;
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, LayerId,
+				AllottedGeometry.ToPaintGeometry(FVector2D(ChipW + 2.0f, ChipH + 2.0f), FSlateLayoutTransform(ChipPos - FVector2D(1.0f, 1.0f))),
+				WhiteBrush, ESlateDrawEffect::None, StreakBorder);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, LayerId + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(ChipW, ChipH), FSlateLayoutTransform(ChipPos)),
+				WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.06f, 0.036f, 0.024f, 0.92f));
+			FSlateDrawElement::MakeText(
+				OutDrawElements, LayerId + 2,
+				AllottedGeometry.ToPaintGeometry(FVector2D(ChipW, ChipH - 4.0f), FSlateLayoutTransform(ChipPos + FVector2D((ChipW - SSize.X) * 0.5f, FMath::Max(1.0f, (ChipH - 4.0f - SSize.Y) * 0.5f - 1.5f)))),
+				StreakLabel, StreakFont, ESlateDrawEffect::None, FrontierPalette::Gold);
+			const FLinearColor BarCol = FLinearColor::LerpUsingHSV(FLinearColor(1.0f, 0.24f, 0.10f, 1.0f), FrontierPalette::Gold, Frac);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, LayerId + 2,
+				AllottedGeometry.ToPaintGeometry(FVector2D(ChipW * Frac, 3.0f), FSlateLayoutTransform(ChipPos + FVector2D(0.0f, ChipH - 3.0f))),
+				WhiteBrush, ESlateDrawEffect::None, BarCol);
+			LayerId += 3;
+		}
+
 		// Center dot
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
@@ -3217,12 +3251,16 @@ FText SFrontierOverlayWidget::GetSubtitleText() const
 			? TEXT("圣城广场   /   限时挑战")
 			: TEXT("圣城广场   /   自由漫游"));
 	case EFrontierPlayMode::Finished:
-		return FText::FromString(FString::Printf(
+	{
+		const FString Rank = (PC && PC->DidWinLastChallenge()) ? PC->GetRunRankTitle() : FString();
+		const FString StatPart = FString::Printf(
 			TEXT("%s  %d / %d    ·    命中率  %d%%"),
 			(PC && PC->IsEnemyWaveTrack()) ? TEXT("击破") : TEXT("击落"),
 			Mgr ? Mgr->GetCleared() : 0,
 			PC ? PC->GetChallengeTotalTargets() : 9,
-			Mgr ? Mgr->GetAccuracyPercent() : 0));
+			Mgr ? Mgr->GetAccuracyPercent() : 0);
+		return FText::FromString(Rank.IsEmpty() ? StatPart : FString::Printf(TEXT("%s    |    %s"), *Rank, *StatPart));
+	}
 	default:
 		return FText::FromString(TEXT("圣城广场   /   限时挑战"));
 	}
@@ -3247,13 +3285,27 @@ FText SFrontierOverlayWidget::GetHintText() const
 		}
 		if (PC && PC->IsEnemyWaveTrack() && Mgr)
 		{
+			FString Extra;
+			if (Mgr->GetRunAirborneTrickshots() > 0)
+			{
+				Extra += FString::Printf(TEXT("   ·   凌空 %d"), Mgr->GetRunAirborneTrickshots());
+			}
+			if (Mgr->GetRunIntercepts() > 0)
+			{
+				Extra += FString::Printf(TEXT("   ·   拦截 %d"), Mgr->GetRunIntercepts());
+			}
+			if (Mgr->GetRunRailMultiHits() > 0)
+			{
+				Extra += FString::Printf(TEXT("   ·   贯穿 %d"), Mgr->GetRunRailMultiHits());
+			}
 			return FText::FromString(FString::Printf(
-				TEXT("本轮用时 %.2f 秒   ·   总伤害 %d\n精准爆头 %d 次   ·   最高连破 %d   ·   承伤 %d"),
+				TEXT("本轮用时 %.2f 秒   ·   总伤害 %d\n精准爆头 %d 次   ·   最高连破 %d   ·   承伤 %d%s"),
 				Mgr->GetElapsedSec(),
 				Mgr->GetRunTotalDamage(),
 				Mgr->GetRunHeadshots(),
 				Mgr->GetRunMaxKillStreak(),
-				Mgr->GetRunDamageTaken()));
+				Mgr->GetRunDamageTaken(),
+				*Extra));
 		}
 		if (PC && PC->DidSetNewBestRecord())
 		{

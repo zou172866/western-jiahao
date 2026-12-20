@@ -158,6 +158,21 @@ public:
 	int32 GetKillStreakCount() const { return KillStreakCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetKillStreakWindowFraction() const { return FMath::Clamp(KillStreakWindowSec / 4.6f, 0.0f, 1.0f); }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	FString GetRunRankTitle() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunIntercepts() const { return RunIntercepts; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunAirborneTrickshots() const { return RunAirborneTrickshots; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRunRailMultiHits() const { return RunRailMultiHits; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetRunHeadshots() const { return RunHeadshots; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -303,6 +318,9 @@ private:
 	int32 KillStreakCount = 0;
 	int32 RunHeadshots = 0;
 	int32 RunMaxKillStreak = 0;
+	int32 RunIntercepts = 0;
+	int32 RunAirborneTrickshots = 0;
+	int32 RunRailMultiHits = 0;
 	float RunTotalDamage = 0.0f;
 	float RunDamageTaken = 0.0f;
 	float KillStreakWindowSec = 0.0f;
