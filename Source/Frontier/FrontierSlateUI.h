@@ -145,4 +145,5 @@ private:
 
 	FButtonStyle TransparentButtonStyle;
 	TArray<TSharedPtr<SWidget>> ButtonWidgets;
+	mutable TArray<FVector2D> PaintLineBuf;
 };

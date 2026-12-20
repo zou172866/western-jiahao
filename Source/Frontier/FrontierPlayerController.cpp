@@ -1067,6 +1067,10 @@ void AFrontierPlayerController::OpenPortraitStudio()
 		PortraitStudioActor->SetStudioActive(true);
 		SetViewTargetWithBlend(PortraitStudioActor, 0.0f);
 	}
+	if (ChallengeManager)
+	{
+		ChallengeManager->SetEnemiesHidden(true);
+	}
 
 	ApplyInputModeForState(EFrontierPlayMode::PortraitStudio);
 	UE_LOG(LogFrontier, Log, TEXT("State -> PortraitStudio (Jiahao 3D F6)"));
@@ -1082,6 +1086,10 @@ void AFrontierPlayerController::ClosePortraitStudio()
 	if (PortraitStudioActor)
 	{
 		PortraitStudioActor->SetStudioActive(false);
+	}
+	if (ChallengeManager && !IsFrontierAtlasMode(ModeBeforeStudio))
+	{
+		ChallengeManager->SetEnemiesHidden(false);
 	}
 
 	if (IsFrontierPlayingMode(ModeBeforeStudio) || ModeBeforeStudio == EFrontierPlayMode::Paused)

@@ -338,6 +338,7 @@ void SFrontierOverlayWidget::BuildProceduralTextures()
 void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 {
 	OwnerController = InArgs._OwnerController;
+	PaintLineBuf.Reserve(8);
 
 	const FString FontsDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Frontier/Fonts"));
 	RegularCompositeFont = MakeShared<FStandaloneCompositeFont>(
@@ -1837,23 +1838,77 @@ TSharedRef<SWidget> SFrontierOverlayWidget::MakeMenuButton(
 	return Button;
 }
 
+static void DrawLineSeg(
+	FSlateWindowElementList& OutDrawElements,
+	int32 LayerId,
+	const FGeometry& Geom,
+	TArray<FVector2D>& Buf,
+	const FVector2D& A,
+	const FVector2D& B,
+	const FLinearColor& Color,
+	float Thickness)
+{
+	Buf.Reset();
+	Buf.Add(A);
+	Buf.Add(B);
+	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geom.ToPaintGeometry(), Buf, ESlateDrawEffect::None, Color, true, Thickness);
+}
+
+static void DrawPolyline3(
+	FSlateWindowElementList& OutDrawElements,
+	int32 LayerId,
+	const FGeometry& Geom,
+	TArray<FVector2D>& Buf,
+	const FVector2D& A,
+	const FVector2D& B,
+	const FVector2D& C,
+	const FLinearColor& Color,
+	float Thickness)
+{
+	Buf.Reset();
+	Buf.Add(A);
+	Buf.Add(B);
+	Buf.Add(C);
+	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geom.ToPaintGeometry(), Buf, ESlateDrawEffect::None, Color, true, Thickness);
+}
+
+static void DrawPolyline4(
+	FSlateWindowElementList& OutDrawElements,
+	int32 LayerId,
+	const FGeometry& Geom,
+	TArray<FVector2D>& Buf,
+	const FVector2D& A,
+	const FVector2D& B,
+	const FVector2D& C,
+	const FVector2D& D,
+	const FLinearColor& Color,
+	float Thickness)
+{
+	Buf.Reset();
+	Buf.Add(A);
+	Buf.Add(B);
+	Buf.Add(C);
+	Buf.Add(D);
+	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geom.ToPaintGeometry(), Buf, ESlateDrawEffect::None, Color, true, Thickness);
+}
+
 static void DrawDiamondOutline(
 	FSlateWindowElementList& OutDrawElements,
 	int32 LayerId,
 	const FGeometry& Geom,
+	TArray<FVector2D>& Buf,
 	const FVector2D& Center,
 	float Radius,
 	const FLinearColor& Color,
 	float Thickness)
 {
-	TArray<FVector2D> Pts = {
-		Center + FVector2D(0.0f, -Radius),
-		Center + FVector2D(Radius, 0.0f),
-		Center + FVector2D(0.0f, Radius),
-		Center + FVector2D(-Radius, 0.0f),
-		Center + FVector2D(0.0f, -Radius),
-	};
-	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geom.ToPaintGeometry(), Pts, ESlateDrawEffect::None, Color, true, Thickness);
+	Buf.Reset();
+	Buf.Add(Center + FVector2D(0.0f, -Radius));
+	Buf.Add(Center + FVector2D(Radius, 0.0f));
+	Buf.Add(Center + FVector2D(0.0f, Radius));
+	Buf.Add(Center + FVector2D(-Radius, 0.0f));
+	Buf.Add(Center + FVector2D(0.0f, -Radius));
+	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geom.ToPaintGeometry(), Buf, ESlateDrawEffect::None, Color, true, Thickness);
 }
 
 int32 SFrontierOverlayWidget::OnPaint(
@@ -1984,13 +2039,11 @@ int32 SFrontierOverlayWidget::OnPaint(
 			{
 				const FVector2D& V = Dirs[i];
 				const FVector2D Ortho(-V.Y, V.X);
-				TArray<FVector2D> Arm = { Center + V * 7.0f, Center + V * Radius };
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Arm, ESlateDrawEffect::None, ReticleInk, true, 1.8f);
+				DrawLineSeg(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, Center + V * 7.0f, Center + V * Radius, ReticleInk, 1.8f);
 				for (int32 j = 0; j < 6; ++j)
 				{
 					const FVector2D TickPos = Center + V * (28.0f + static_cast<float>(j) * 22.0f);
-					TArray<FVector2D> Tick = { TickPos - Ortho * 4.0f, TickPos + Ortho * 4.0f };
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Tick, ESlateDrawEffect::None, ReticleInk, true, 1.4f);
+					DrawLineSeg(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, TickPos - Ortho * 4.0f, TickPos + Ortho * 4.0f, ReticleInk, 1.4f);
 				}
 			}
 			if (PC && PC->IsHoldingScopeBreath())
@@ -2070,8 +2123,8 @@ int32 SFrontierOverlayWidget::OnPaint(
 				}
 				else
 				{
-					DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, LocalPos, 7.0f, FLinearColor(0.28f, 0.14f, 0.08f, 0.95f), 2.5f);
-					DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, LocalPos, 5.2f, FrontierPalette::Gold, 1.8f);
+					DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, LocalPos, 7.0f, FLinearColor(0.28f, 0.14f, 0.08f, 0.95f), 2.5f);
+					DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, LocalPos, 5.2f, FrontierPalette::Gold, 1.8f);
 				}
 			}
 			LayerId += 2;
@@ -2082,9 +2135,9 @@ int32 SFrontierOverlayWidget::OnPaint(
 		{
 			const FVector2D RawPos = PC->GetPropManager()->GetGrappleLockScreenPos();
 			const FVector2D LocalPos(RawPos.X * ScreenToLocal.X, RawPos.Y * ScreenToLocal.Y);
-			DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, LocalPos, 15.0f, FrontierPalette::Ink, 4.0f);
-			DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, LocalPos, 13.0f, FrontierPalette::Aqua, 2.4f);
-			DrawDiamondOutline(OutDrawElements, LayerId + 2, AllottedGeometry, LocalPos, 6.0f, FrontierPalette::Gold, 1.8f);
+			DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, LocalPos, 15.0f, FrontierPalette::Ink, 4.0f);
+			DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, LocalPos, 13.0f, FrontierPalette::Aqua, 2.4f);
+			DrawDiamondOutline(OutDrawElements, LayerId + 2, AllottedGeometry, PaintLineBuf, LocalPos, 6.0f, FrontierPalette::Gold, 1.8f);
 			const FVector2D TagPos(LocalPos.X - 18.0f, LocalPos.Y + 18.0f);
 			FSlateDrawElement::MakeBox(
 				OutDrawElements, LayerId + 1,
@@ -2154,13 +2207,11 @@ int32 SFrontierOverlayWidget::OnPaint(
 				for (int32 i = 0; i < 4; ++i)
 				{
 					const FVector2D C = Corners[i];
-					TArray<FVector2D> Brk = {
-						Center + FVector2D(C.X * R, C.Y * (R - Arm)),
-						Center + FVector2D(C.X * R, C.Y * R),
-						Center + FVector2D(C.X * (R - Arm), C.Y * R)
-					};
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Brk, ESlateDrawEffect::None, FrontierPalette::Ink, true, 4.0f);
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Brk, ESlateDrawEffect::None, FrontierPalette::Gold, true, 2.0f);
+					const FVector2D P0 = Center + FVector2D(C.X * R, C.Y * (R - Arm));
+					const FVector2D P1 = Center + FVector2D(C.X * R, C.Y * R);
+					const FVector2D P2 = Center + FVector2D(C.X * (R - Arm), C.Y * R);
+					DrawPolyline3(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, P0, P1, P2, FrontierPalette::Ink, 4.0f);
+					DrawPolyline3(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, P0, P1, P2, FrontierPalette::Gold, 2.0f);
 				}
 			}
 			else if (CurWeapon == EFrontierWeaponId::RailRifle)
@@ -2168,40 +2219,40 @@ int32 SFrontierOverlayWidget::OnPaint(
 				// Sleek horizontal electric-cyan rail accelerator brackets [  .  ]
 				const float W = 16.0f + MoveBloom * 0.6f + FlashRem * 55.0f;
 				const float H = 7.0f;
-				const TArray<FVector2D> LeftBrk = {
-					Center + FVector2D(-W + 4.0f, -H),
-					Center + FVector2D(-W, -H),
-					Center + FVector2D(-W, H),
-					Center + FVector2D(-W + 4.0f, H)
-				};
-				const TArray<FVector2D> RightBrk = {
-					Center + FVector2D(W - 4.0f, -H),
-					Center + FVector2D(W, -H),
-					Center + FVector2D(W, H),
-					Center + FVector2D(W - 4.0f, H)
-				};
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LeftBrk, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.8f);
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), RightBrk, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.8f);
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), LeftBrk, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), RightBrk, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
+				const FVector2D L0 = Center + FVector2D(-W + 4.0f, -H);
+				const FVector2D L1 = Center + FVector2D(-W, -H);
+				const FVector2D L2 = Center + FVector2D(-W, H);
+				const FVector2D L3 = Center + FVector2D(-W + 4.0f, H);
+				const FVector2D R0 = Center + FVector2D(W - 4.0f, -H);
+				const FVector2D R1 = Center + FVector2D(W, -H);
+				const FVector2D R2 = Center + FVector2D(W, H);
+				const FVector2D R3 = Center + FVector2D(W - 4.0f, H);
+				DrawPolyline4(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, L0, L1, L2, L3, FrontierPalette::Ink, 3.8f);
+				DrawPolyline4(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, R0, R1, R2, R3, FrontierPalette::Ink, 3.8f);
+				DrawPolyline4(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, L0, L1, L2, L3, FrontierPalette::Aqua, 2.0f);
+				DrawPolyline4(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, R0, R1, R2, R3, FrontierPalette::Aqua, 2.0f);
 			}
 			else if (CurWeapon == EFrontierWeaponId::PlungerDetonator)
 			{
 				// Demolition blast diamond reticle
 				const float D = 12.0f + FlashRem * 45.0f;
-				DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, Center, D, FrontierPalette::Ink, 3.8f);
-				DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, Center, D, FrontierPalette::HitOrange, 2.0f);
+				DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, Center, D, FrontierPalette::Ink, 3.8f);
+				DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, Center, D, FrontierPalette::HitOrange, 2.0f);
 			}
 			else if (CurWeapon == EFrontierWeaponId::Knife)
 			{
 				// Compact melee slash chevrons <  >
 				const float K = 11.0f + FlashRem * 28.0f;
-				const TArray<FVector2D> LChev = { Center + FVector2D(-K, -6.0f), Center + FVector2D(-K - 5.0f, 0.0f), Center + FVector2D(-K, 6.0f) };
-				const TArray<FVector2D> RChev = { Center + FVector2D(K, -6.0f), Center + FVector2D(K + 5.0f, 0.0f), Center + FVector2D(K, 6.0f) };
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LChev, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.6f);
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), RChev, ESlateDrawEffect::None, FrontierPalette::Ink, true, 3.6f);
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), LChev, ESlateDrawEffect::None, FrontierPalette::Gold, true, 1.8f);
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), RChev, ESlateDrawEffect::None, FrontierPalette::Gold, true, 1.8f);
+				const FVector2D L0 = Center + FVector2D(-K, -6.0f);
+				const FVector2D L1 = Center + FVector2D(-K - 5.0f, 0.0f);
+				const FVector2D L2 = Center + FVector2D(-K, 6.0f);
+				const FVector2D R0 = Center + FVector2D(K, -6.0f);
+				const FVector2D R1 = Center + FVector2D(K + 5.0f, 0.0f);
+				const FVector2D R2 = Center + FVector2D(K, 6.0f);
+				DrawPolyline3(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, L0, L1, L2, FrontierPalette::Ink, 3.6f);
+				DrawPolyline3(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, R0, R1, R2, FrontierPalette::Ink, 3.6f);
+				DrawPolyline3(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, L0, L1, L2, FrontierPalette::Gold, 1.8f);
+				DrawPolyline3(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, R0, R1, R2, FrontierPalette::Gold, 1.8f);
 			}
 			else
 			{
@@ -2210,9 +2261,10 @@ int32 SFrontierOverlayWidget::OnPaint(
 				const FVector2D Dirs[4] = { FVector2D(1,0), FVector2D(0,1), FVector2D(-1,0), FVector2D(0,-1) };
 				for (int32 i = 0; i < 4; ++i)
 				{
-					TArray<FVector2D> Seg = { Center + Dirs[i] * Gap, Center + Dirs[i] * (Gap + 11.0f) };
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Seg, ESlateDrawEffect::None, FrontierPalette::Ink, true, 4.0f);
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Seg, ESlateDrawEffect::None, FrontierPalette::Aqua, true, 2.0f);
+					const FVector2D P0 = Center + Dirs[i] * Gap;
+					const FVector2D P1 = Center + Dirs[i] * (Gap + 11.0f);
+					DrawLineSeg(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, P0, P1, FrontierPalette::Ink, 4.0f);
+					DrawLineSeg(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, P0, P1, FrontierPalette::Aqua, 2.0f);
 				}
 
 				// Gatling sustained-fire rotary barrel heat bar right beneath reticle
@@ -2245,8 +2297,7 @@ int32 SFrontierOverlayWidget::OnPaint(
 				};
 				for (int32 i = 0; i < 4; ++i)
 				{
-					TArray<FVector2D> XSeg = { Center + Diags[i] * InnerR, Center + Diags[i] * OuterR };
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 2, AllottedGeometry.ToPaintGeometry(), XSeg, ESlateDrawEffect::None, MarkCol, true, bCritMarker ? 4.0f : 3.2f);
+					DrawLineSeg(OutDrawElements, LayerId + 2, AllottedGeometry, PaintLineBuf, Center + Diags[i] * InnerR, Center + Diags[i] * OuterR, MarkCol, bCritMarker ? 4.0f : 3.2f);
 				}
 			}
 			LayerId += 3;
@@ -2295,11 +2346,10 @@ int32 SFrontierOverlayWidget::OnPaint(
 			const FVector2D Tip = Center + Radial * (RingR + 13.0f);
 			const FVector2D WingL = Center + Radial * RingR - Tang * 11.0f;
 			const FVector2D WingR = Center + Radial * RingR + Tang * 11.0f;
-			const TArray<FVector2D> Chev = { WingL, Tip, WingR };
 			const FLinearColor HitRed(0.98f, 0.16f, 0.10f, FMath::Clamp(DirHitAlpha * 0.95f, 0.0f, 0.95f));
 			const FLinearColor HitShadow(0.05f, 0.01f, 0.01f, DirHitAlpha * 0.65f);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Chev, ESlateDrawEffect::None, HitShadow, true, 6.5f);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), Chev, ESlateDrawEffect::None, HitRed, true, 3.6f);
+			DrawPolyline3(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, WingL, Tip, WingR, HitShadow, 6.5f);
+			DrawPolyline3(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, WingL, Tip, WingR, HitRed, 3.6f);
 			LayerId += 2;
 		}
 
@@ -2382,16 +2432,12 @@ int32 SFrontierOverlayWidget::OnPaint(
 
 			// Subtle compass crosshairs + player forward FOV cone (+/- 32 deg)
 			const FLinearColor AxisCol(0.75f, 0.62f, 0.42f, 0.24f);
-			const TArray<FVector2D> CrossH = { RadarCenter + FVector2D(-RadarR + 6.0f, 0.0f), RadarCenter + FVector2D(RadarR - 6.0f, 0.0f) };
-			const TArray<FVector2D> CrossV = { RadarCenter + FVector2D(0.0f, -RadarR + 6.0f), RadarCenter + FVector2D(0.0f, RadarR - 6.0f) };
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), CrossH, ESlateDrawEffect::None, AxisCol, true, 1.0f);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), CrossV, ESlateDrawEffect::None, AxisCol, true, 1.0f);
+			DrawLineSeg(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, RadarCenter + FVector2D(-RadarR + 6.0f, 0.0f), RadarCenter + FVector2D(RadarR - 6.0f, 0.0f), AxisCol, 1.0f);
+			DrawLineSeg(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, RadarCenter + FVector2D(0.0f, -RadarR + 6.0f), RadarCenter + FVector2D(0.0f, RadarR - 6.0f), AxisCol, 1.0f);
 
 			const FLinearColor ConeCol(0.96f, 0.78f, 0.48f, 0.36f);
-			const TArray<FVector2D> FovL = { RadarCenter, RadarCenter + FVector2D(-26.0f, -44.0f) };
-			const TArray<FVector2D> FovR = { RadarCenter, RadarCenter + FVector2D(26.0f, -44.0f) };
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), FovL, ESlateDrawEffect::None, ConeCol, true, 1.2f);
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), FovR, ESlateDrawEffect::None, ConeCol, true, 1.2f);
+			DrawLineSeg(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, RadarCenter, RadarCenter + FVector2D(-26.0f, -44.0f), ConeCol, 1.2f);
+			DrawLineSeg(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, RadarCenter, RadarCenter + FVector2D(26.0f, -44.0f), ConeCol, 1.2f);
 
 			// Helper: project world delta onto player-up radar coordinates (forward = -Y on screen, right = +X)
 			auto ProjectToRadar = [&](const FVector& TargetWorld) -> FVector2D
@@ -2500,7 +2546,7 @@ int32 SFrontierOverlayWidget::OnPaint(
 							if (Drone->IsDroneActive())
 							{
 								const FVector2D BPos = ProjectToRadar(Drone->GetActorLocation());
-								DrawDiamondOutline(OutDrawElements, LayerId + 3, AllottedGeometry, BPos, 4.5f, FrontierPalette::Gold, 1.8f);
+								DrawDiamondOutline(OutDrawElements, LayerId + 3, AllottedGeometry, PaintLineBuf, BPos, 4.5f, FrontierPalette::Gold, 1.8f);
 							}
 						}
 					}
@@ -2514,7 +2560,7 @@ int32 SFrontierOverlayWidget::OnPaint(
 					const FVector2D BPos = ProjectToRadar(Enemy->GetActorLocation());
 					if (Enemy->IsBossEnemy())
 					{
-						DrawDiamondOutline(OutDrawElements, LayerId + 3, AllottedGeometry, BPos, 7.5f, FrontierPalette::Gold, 2.4f);
+						DrawDiamondOutline(OutDrawElements, LayerId + 3, AllottedGeometry, PaintLineBuf, BPos, 7.5f, FrontierPalette::Gold, 2.4f);
 						FSlateDrawElement::MakeBox(
 							OutDrawElements, LayerId + 3,
 							AllottedGeometry.ToPaintGeometry(FVector2D(5.0f, 5.0f), FSlateLayoutTransform(BPos - FVector2D(2.5f, 2.5f))),
@@ -2531,12 +2577,12 @@ int32 SFrontierOverlayWidget::OnPaint(
 			}
 
 			// Player center bright ivory chevron
-			const TArray<FVector2D> PlayerArrow = {
+			DrawPolyline3(
+				OutDrawElements, LayerId + 4, AllottedGeometry, PaintLineBuf,
 				RadarCenter + FVector2D(-4.5f, 4.5f),
 				RadarCenter + FVector2D(0.0f, -6.0f),
-				RadarCenter + FVector2D(4.5f, 4.5f)
-			};
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 4, AllottedGeometry.ToPaintGeometry(), PlayerArrow, ESlateDrawEffect::None, FrontierPalette::Ivory, true, 2.2f);
+				RadarCenter + FVector2D(4.5f, 4.5f),
+				FrontierPalette::Ivory, 2.2f);
 			LayerId += 5;
 
 			// 3b-2. Compact Radar Rim Hostile Counter Pill (残敌 X / 首领压阵) when enemies are active

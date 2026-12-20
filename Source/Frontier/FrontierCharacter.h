@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "FrontierArsenal.h"
 #include "GameFramework/Character.h"
+#include "ProceduralMeshComponent.h"
 #include "FrontierCharacter.generated.h"
 
 class UCameraComponent;
@@ -339,8 +340,15 @@ private:
 	float CurrentCameraOffsetZ = StandingEyeOffsetZ;
 	float TemporarySpeedMultiplier = 1.0f;
 	bool bGrappling = false;
+	bool bGrappleMeshInitialized = false;
 	FVector GrappleTargetWorld = FVector::ZeroVector;
 	float GrappleRemainingSec = 0.0f;
+	TArray<FVector> GrappleVerts;
+	TArray<int32> GrappleTris;
+	TArray<FVector> GrappleNormals;
+	TArray<FVector2D> GrappleUVs;
+	TArray<FLinearColor> GrappleColors;
+	TArray<FProcMeshTangent> GrappleTangents;
 	bool bSliding = false;
 	FVector SlideDirection = FVector::ForwardVector;
 	float SlideRemainingSec = 0.0f;

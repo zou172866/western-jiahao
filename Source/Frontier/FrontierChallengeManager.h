@@ -45,6 +45,8 @@ public:
 	void ClearAllProjectiles();
 	void ClearAllPickups();
 	void SetEnemiesHidden(bool bHide);
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	bool AreEnemiesHidden() const { return bEnemiesHiddenForAtlas; }
 	void RestoreState(bool bInChallengeMode, int32 InWave, int32 InCleared, int32 InAttempts, int32 InMagazine, float InElapsed);
 
 	/** Returns true if challenge just finished (won, time expired, or player defeated). */

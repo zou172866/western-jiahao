@@ -1380,38 +1380,44 @@ void AFrontierCharacter::UpdateGrappleCableMesh()
 	const float RFar = 1.55f;
 	const FVector Offsets[4] = { SideA, SideB, -SideA, -SideB };
 
-	TArray<FVector> Verts;
-	TArray<int32> Tris;
-	TArray<FVector> Normals;
-	TArray<FVector2D> UVs;
-	TArray<FLinearColor> Colors;
-	TArray<FProcMeshTangent> Tangents;
+	GrappleVerts.Reset(8);
+	GrappleNormals.Reset(8);
+	GrappleColors.Reset(8);
 
 	const FLinearColor NearCol(0.24f, 0.88f, 1.0f, 1.0f);
 	const FLinearColor FarCol(1.0f, 0.72f, 0.22f, 1.0f);
 	for (int32 i = 0; i < 4; ++i)
 	{
-		Verts.Add(LocalStart + Offsets[i] * RNear);
-		Normals.Add(Offsets[i]);
-		Colors.Add(NearCol);
+		GrappleVerts.Add(LocalStart + Offsets[i] * RNear);
+		GrappleNormals.Add(Offsets[i]);
+		GrappleColors.Add(NearCol);
 	}
 	for (int32 i = 0; i < 4; ++i)
 	{
-		Verts.Add(LocalEnd + Offsets[i] * RFar);
-		Normals.Add(Offsets[i]);
-		Colors.Add(FarCol);
-	}
-	for (int32 i = 0; i < 4; ++i)
-	{
-		const int32 Next = (i + 1) % 4;
-		Tris.Add(i); Tris.Add(Next); Tris.Add(4 + Next);
-		Tris.Add(i); Tris.Add(4 + Next); Tris.Add(4 + i);
+		GrappleVerts.Add(LocalEnd + Offsets[i] * RFar);
+		GrappleNormals.Add(Offsets[i]);
+		GrappleColors.Add(FarCol);
 	}
 
-	GrappleCableMesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, Tangents, false);
-	if (UMaterialInterface* Mat = AFrontierCombatVfx::ResolveVfxMaterial())
+	if (!bGrappleMeshInitialized)
 	{
-		GrappleCableMesh->SetMaterial(0, Mat);
+		GrappleTris.Reset(24);
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const int32 Next = (i + 1) % 4;
+			GrappleTris.Add(i); GrappleTris.Add(Next); GrappleTris.Add(4 + Next);
+			GrappleTris.Add(i); GrappleTris.Add(4 + Next); GrappleTris.Add(4 + i);
+		}
+		GrappleCableMesh->CreateMeshSection_LinearColor(0, GrappleVerts, GrappleTris, GrappleNormals, GrappleUVs, GrappleColors, GrappleTangents, false);
+		if (UMaterialInterface* Mat = AFrontierCombatVfx::ResolveVfxMaterial())
+		{
+			GrappleCableMesh->SetMaterial(0, Mat);
+		}
+		bGrappleMeshInitialized = true;
+	}
+	else
+	{
+		GrappleCableMesh->UpdateMeshSection_LinearColor(0, GrappleVerts, GrappleNormals, GrappleUVs, GrappleColors, GrappleTangents);
 	}
 	GrappleCableMesh->SetVisibility(true);
 }
@@ -1453,6 +1459,7 @@ void AFrontierCharacter::SnapToGroundAndReset(const FVector& ReferenceLocation, 
 	bKeyboardSprintHeld = false;
 	bKeyboardCrouchHeld = false;
 	bGrappling = false;
+	bGrappleMeshInitialized = false;
 	GrappleRemainingSec = 0.0f;
 	bSliding = false;
 	SlideRemainingSec = 0.0f;
@@ -1585,6 +1592,7 @@ void AFrontierCharacter::StartGrapplePull(const FVector& TargetWorldLocation)
 void AFrontierCharacter::StopGrapplePull()
 {
 	bGrappling = false;
+	bGrappleMeshInitialized = false;
 	GrappleRemainingSec = 0.0f;
 	if (GrappleCableMesh)
 	{
