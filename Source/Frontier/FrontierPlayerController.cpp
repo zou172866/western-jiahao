@@ -205,14 +205,36 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 	{
 		if (PortraitStudioActor)
 		{
-			if (!PortraitStudioActor->IsShowingReferenceArt() && IsInputKeyDown(EKeys::LeftMouseButton))
+			if (!PortraitStudioActor->IsShowingReferenceArt())
 			{
-				float MouseDX = 0.0f;
-				float MouseDY = 0.0f;
-				GetInputMouseDelta(MouseDX, MouseDY);
-				if (!FMath::IsNearlyZero(MouseDX) || !FMath::IsNearlyZero(MouseDY))
+				if (IsInputKeyDown(EKeys::LeftMouseButton))
 				{
-					PortraitStudioActor->OrbitByPixels(MouseDX * 14.0f, MouseDY * 14.0f);
+					float MouseDX = 0.0f;
+					float MouseDY = 0.0f;
+					GetInputMouseDelta(MouseDX, MouseDY);
+					if (!FMath::IsNearlyZero(MouseDX) || !FMath::IsNearlyZero(MouseDY))
+					{
+						PortraitStudioActor->OrbitByPixels(MouseDX * 14.0f, MouseDY * 14.0f);
+					}
+				}
+				const float KeyYaw =
+					(IsInputKeyDown(EKeys::D) || IsInputKeyDown(EKeys::Right) ? 1.0f : 0.0f) -
+					(IsInputKeyDown(EKeys::A) || IsInputKeyDown(EKeys::Left) ? 1.0f : 0.0f);
+				const float KeyPitch =
+					(IsInputKeyDown(EKeys::W) || IsInputKeyDown(EKeys::Up) ? 1.0f : 0.0f) -
+					(IsInputKeyDown(EKeys::S) || IsInputKeyDown(EKeys::Down) ? 1.0f : 0.0f);
+				if (!FMath::IsNearlyZero(KeyYaw) || !FMath::IsNearlyZero(KeyPitch))
+				{
+					const float DtOrb = FMath::Clamp(DeltaTime, 0.0f, 0.1f);
+					PortraitStudioActor->OrbitByDegrees(KeyYaw * 95.0f * DtOrb, KeyPitch * 55.0f * DtOrb);
+				}
+				if (IsInputKeyDown(EKeys::E))
+				{
+					PortraitStudioActor->ZoomByWheel(1.0f * FMath::Clamp(DeltaTime, 0.0f, 0.1f) * 6.0f);
+				}
+				else if (IsInputKeyDown(EKeys::Q))
+				{
+					PortraitStudioActor->ZoomByWheel(-1.0f * FMath::Clamp(DeltaTime, 0.0f, 0.1f) * 6.0f);
 				}
 			}
 			PortraitStudioActor->TickStudio(DeltaTime);
@@ -1123,6 +1145,10 @@ void AFrontierPlayerController::ExecutePortraitAction(const FString& ActionId)
 	{
 		SetQualityPreset((QualityLevel + 1) % 3);
 	}
+	else if (ActionId == TEXT("reset"))
+	{
+		PortraitStudioActor->ResetCurrentPreset();
+	}
 	else if (ActionId.IsNumeric())
 	{
 		PortraitStudioActor->SelectPreset(FCString::Atoi(*ActionId), false);
@@ -1794,6 +1820,13 @@ int32 AFrontierPlayerController::GetChallengeAmmo() const
 	return ChallengeManager ? ChallengeManager->GetMagazine() : UFrontierChallengeManager::MagazineCapacity;
 }
 
+int32 AFrontierPlayerController::GetStoredWeaponAmmo(EFrontierWeaponId WeaponId) const
+{
+	return ChallengeManager
+		? ChallengeManager->GetStoredWeaponAmmo(WeaponId)
+		: FrontierArsenal::GetWeaponSpec(WeaponId).MagazineSize;
+}
+
 float AFrontierPlayerController::GetChallengeElapsedSec() const
 {
 	return ChallengeManager ? ChallengeManager->GetElapsedSec() : 0.0f;
@@ -2137,6 +2170,11 @@ void AFrontierPlayerController::HandleEnemyWaveKey()
 void AFrontierPlayerController::HandleReloadPressed()
 {
 	if (IsJumpShotActive()) return;
+	if (PlayMode == EFrontierPlayMode::PortraitStudio && PortraitStudioActor)
+	{
+		PortraitStudioActor->ResetCurrentPreset();
+		return;
+	}
 	if (PlayMode == EFrontierPlayMode::AtlasFly && AtlasWorldActor)
 	{
 		AtlasWorldActor->ResetOverviewCamera();

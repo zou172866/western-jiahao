@@ -187,6 +187,8 @@ public:
 	void SetActiveWeapon(EFrontierWeaponId InWeaponId);
 	EFrontierWeaponId GetActiveWeaponId() const { return ActiveWeaponId; }
 	int32 GetMaxMagazine() const;
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	int32 GetStoredWeaponAmmo(EFrontierWeaponId WeaponId) const;
 	float GetActiveReloadDuration() const;
 	void RefillCurrentMagazine();
 	void SetTemporaryReloadScale(float InScale, float DurationSec);

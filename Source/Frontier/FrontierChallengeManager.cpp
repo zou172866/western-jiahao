@@ -791,6 +791,24 @@ int32 UFrontierChallengeManager::GetMaxMagazine() const
 	return FrontierArsenal::GetWeaponSpec(ActiveWeaponId).MagazineSize;
 }
 
+int32 UFrontierChallengeManager::GetStoredWeaponAmmo(EFrontierWeaponId WeaponId) const
+{
+	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(WeaponId);
+	if (Spec.bIsMelee)
+	{
+		return -1;
+	}
+	if (WeaponId == ActiveWeaponId)
+	{
+		return Magazine;
+	}
+	if (const int32* Found = WeaponMagazines.Find(WeaponId))
+	{
+		return FMath::Clamp(*Found, 0, Spec.MagazineSize);
+	}
+	return Spec.MagazineSize;
+}
+
 float UFrontierChallengeManager::GetActiveReloadDuration() const
 {
 	return FMath::Max(0.25f, ActiveReloadTotal);

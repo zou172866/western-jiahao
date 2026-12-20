@@ -27,7 +27,11 @@ public:
 	bool IsStudioActive() const { return bStudioActive; }
 
 	void SelectPreset(int32 PresetIndex, bool bInstant = false);
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Portrait")
+	void ResetCurrentPreset();
 	void OrbitByPixels(float DeltaX, float DeltaY);
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Portrait")
+	void OrbitByDegrees(float YawDeltaDeg, float PitchDeltaDeg);
 	void ZoomByWheel(float WheelDelta);
 	void ToggleAutoSpin();
 	void ToggleStill();
@@ -37,7 +41,16 @@ public:
 
 	void TickStudio(float DeltaSeconds);
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Portrait")
 	int32 GetSelectedPreset() const { return SelectedPreset; }
+	UFUNCTION(BlueprintPure, Category = "Frontier|Portrait")
+	float GetCurrentYawDeg() const { return CurrentView.X; }
+	UFUNCTION(BlueprintPure, Category = "Frontier|Portrait")
+	float GetGoalYawDeg() const { return GoalView.X; }
+	UFUNCTION(BlueprintPure, Category = "Frontier|Portrait")
+	float GetCurrentPitchDeg() const { return CurrentView.Y; }
+	UFUNCTION(BlueprintPure, Category = "Frontier|Portrait")
+	float GetCurrentDistanceCm() const { return CurrentView.W; }
 	bool IsAutoSpinning() const { return bAutoSpin; }
 	bool IsStill() const { return bStill; }
 	bool IsTravelKitShown() const { return bShowTravelKit; }

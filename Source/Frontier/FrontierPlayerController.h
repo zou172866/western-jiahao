@@ -182,6 +182,9 @@ public:
 	int32 GetActiveWeaponMaxAmmo() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	int32 GetStoredWeaponAmmo(EFrontierWeaponId WeaponId) const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
 	bool IsActiveWeaponMelee() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")

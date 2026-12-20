@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FrontierArsenal.h"
 #include "FrontierTypes.h"
 #include "Styling/SlateBrush.h"
 #include "UObject/StrongObjectPtr.h"
@@ -45,6 +46,7 @@ private:
 		const FString& SettingId,
 		TAttribute<FText> LabelAttr,
 		TAttribute<bool> HighlightAttr);
+	TSharedRef<SWidget> MakeWeaponDockSlot(EFrontierWeaponId WeaponId, const TCHAR* Label);
 
 	FReply HandleButtonClicked(int32 Index);
 	FReply HandleSettingPillClicked(FString SettingId);

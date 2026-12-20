@@ -131,11 +131,23 @@ void AFrontierPortraitStudio::SelectPreset(int32 PresetIndex, bool bInstant)
 	}
 }
 
+void AFrontierPortraitStudio::ResetCurrentPreset()
+{
+	SelectPreset(SelectedPreset, false);
+}
+
 void AFrontierPortraitStudio::OrbitByPixels(float DeltaX, float DeltaY)
 {
 	bAutoSpin = false;
 	GoalView.X += DeltaX * 0.42f;
 	GoalView.Y = FMath::Clamp(GoalView.Y - DeltaY * 0.28f, -18.0f, 28.0f);
+}
+
+void AFrontierPortraitStudio::OrbitByDegrees(float YawDeltaDeg, float PitchDeltaDeg)
+{
+	bAutoSpin = false;
+	GoalView.X += YawDeltaDeg;
+	GoalView.Y = FMath::Clamp(GoalView.Y + PitchDeltaDeg, -18.0f, 28.0f);
 }
 
 void AFrontierPortraitStudio::ZoomByWheel(float WheelDelta)
