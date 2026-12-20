@@ -1787,15 +1787,24 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					bAnyCrit = true;
 				}
 				// Revolver Deadeye signature: 2.35x precision headshot bonus (136 dmg one-taps Troopers & Weavers!)
-				const float EffectiveBaseDmg = (Ev.bHeadshot && ActiveWeaponId == EFrontierWeaponId::Revolver)
+				// CoachShotgun Point-Blank signature: 1.30x devastation bonus within 550 cm close-quarters!
+				float EffectiveBaseDmg = (Ev.bHeadshot && ActiveWeaponId == EFrontierWeaponId::Revolver)
 					? (Ev.Damage * 1.175f)
 					: Ev.Damage;
+				const bool bPointBlankShotgun = (ActiveWeaponId == EFrontierWeaponId::CoachShotgun
+					&& FVector::Dist(Eye, Ev.Enemy->GetBodyTargetWorld()) <= 550.0f);
+				if (bPointBlankShotgun)
+				{
+					EffectiveBaseDmg *= 1.30f;
+					++PointBlankShotgunHitsCount;
+					bAnyCrit = true;
+				}
 				const int32 DisplayDmg = FMath::RoundToInt(EffectiveBaseDmg * (Ev.bHeadshot ? 2.0f : 1.0f));
 				RunTotalDamage += static_cast<float>(DisplayDmg);
 				const FVector PushDir = (Ev.Enemy->GetActorLocation() - Eye).GetSafeNormal2D();
 				const float KnockSpeed = Spec.bIsExplosive ? 820.0f
 					: (bIsHeavyKnife ? 760.0f
-						: (ActiveWeaponId == EFrontierWeaponId::CoachShotgun ? 580.0f
+						: (ActiveWeaponId == EFrontierWeaponId::CoachShotgun ? (bPointBlankShotgun ? 720.0f : 580.0f)
 							: (ActiveWeaponId == EFrontierWeaponId::RailRifle ? 480.0f
 								: (Spec.bIsMelee ? 460.0f : 240.0f))));
 				Ev.Enemy->ApplyKnockbackImpulse(PushDir * KnockSpeed);
@@ -1809,7 +1818,9 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					bAnyKill = true;
 					++EnemiesKilledNow;
 					MaybeSpawnEnemyDrop(Ev.Enemy, Shooter);
-					const FString FeedWepTag = bIsHeavyKnife ? TEXT("军刀·重斩") : GetActiveWeaponShortTag();
+					const FString FeedWepTag = bIsHeavyKnife
+						? TEXT("军刀·重斩")
+						: (bPointBlankShotgun ? TEXT("霰弹·近轰") : GetActiveWeaponShortTag());
 					PushKillFeed(FeedWepTag, Ev.Enemy->GetEnemyDisplayName(), Ev.bHeadshot, Spec.bIsExplosive, Ev.Enemy->IsBossEnemy());
 					if (World)
 					{
@@ -1831,8 +1842,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				{
 					const FLinearColor SparkCol = Ev.bHeadshot
 						? FLinearColor(1.0f, 0.88f, 0.24f, 1.0f)
-						: FLinearColor(1.0f, 0.48f, 0.16f, 1.0f);
-					if (AFrontierCombatVfx::SpawnImpactSpark(World, SparkPos, SparkCol, Ev.bHeadshot ? 36.0f : 22.0f, 0.19f))
+						: (bPointBlankShotgun
+							? FLinearColor(1.0f, 0.68f, 0.14f, 1.0f)
+							: FLinearColor(1.0f, 0.48f, 0.16f, 1.0f));
+					if (AFrontierCombatVfx::SpawnImpactSpark(World, SparkPos, SparkCol, (Ev.bHeadshot || bPointBlankShotgun) ? 38.0f : 22.0f, 0.20f))
 					{
 						++VfxSpawnCount;
 					}
@@ -1859,6 +1872,37 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			}
 		}
 		RegisterArenaKills(EnemiesKilledNow);
+
+		// RailRifle Collateral Penetration Callout & Electric Cyan Shockwaves when 1 rail slug pierces >= 2 enemies!
+		if (ActiveWeaponId == EFrontierWeaponId::RailRifle && EnemyHits.Num() >= 2)
+		{
+			++RailMultiHitsCount;
+			bAnyCrit = true;
+			if (Shooter)
+			{
+				Shooter->TriggerCameraShake(0.60f);
+			}
+			if (World)
+			{
+				for (const FEnemyHitEvent& Ev : EnemyHits)
+				{
+					if (IsValid(Ev.Enemy))
+					{
+						const FVector RingOrigin = Ev.HitPoint.IsNearlyZero() ? Ev.Enemy->GetBodyTargetWorld() : Ev.HitPoint;
+						if (AFrontierCombatVfx::SpawnShockwaveRing(World, RingOrigin, 150.0f, FLinearColor(0.08f, 0.90f, 1.0f, 1.0f), 0.32f))
+						{
+							++VfxSpawnCount;
+						}
+					}
+				}
+			}
+			ShowCombatBanner(
+				EnemiesKilledNow >= 2
+					? FString::Printf(TEXT("贯穿多杀！  ·  磁轨一枪击破 %d 敌!"), EnemiesKilledNow)
+					: FString::Printf(TEXT("贯穿破甲！  ·  磁轨一枪洞穿 %d 敌!"), EnemyHits.Num()),
+				2.8f,
+				true);
+		}
 		if (bChallengeMode && IsEnemyWaveTrack())
 		{
 			if (Cleared >= Goal)

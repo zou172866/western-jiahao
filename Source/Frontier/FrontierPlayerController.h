@@ -352,6 +352,9 @@ public:
 	float GetPlayerHitFlashAlpha() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetPlayerShieldBreakFlashAlpha() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	bool ShouldShowVitalsHud() const;
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")

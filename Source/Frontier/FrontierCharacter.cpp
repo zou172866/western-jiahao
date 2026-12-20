@@ -138,7 +138,9 @@ AFrontierCharacter::AFrontierCharacter()
 	Move->GroundFriction = 8.0f;
 	Move->BrakingDecelerationWalking = 2400.0f;
 	Move->MaxAcceleration = 3200.0f;
-	Move->AirControl = 0.42f;
+	Move->AirControl = 0.58f;
+	Move->AirControlBoostMultiplier = 2.0f;
+	Move->AirControlBoostVelocityThreshold = 120.0f;
 	Move->PerchRadiusThreshold = 10.0f;
 	Move->PerchAdditionalHeight = 20.0f;
 	Move->bMaintainHorizontalGroundVelocity = true;
@@ -204,10 +206,26 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	{
 		CoyoteTimeRemaining = CoyoteDurationSec;
 		AirJumpsRemaining = 1;
+		if (AirMomentumBoostRemaining > 0.0f)
+		{
+			AirMomentumBoostRemaining = 0.0f;
+			if (Move)
+			{
+				Move->AirControl = 0.58f;
+			}
+		}
 	}
 	else
 	{
 		CoyoteTimeRemaining = FMath::Max(0.0f, CoyoteTimeRemaining - DeltaSeconds);
+		if (AirMomentumBoostRemaining > 0.0f)
+		{
+			AirMomentumBoostRemaining = FMath::Max(0.0f, AirMomentumBoostRemaining - DeltaSeconds);
+			if (Move)
+			{
+				Move->AirControl = (AirMomentumBoostRemaining > 0.0f) ? 0.74f : 0.58f;
+			}
+		}
 		if (bSliding)
 		{
 			bSliding = false;
@@ -250,6 +268,8 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 			{
 				Move->Velocity.X = SlideDirection.X * 980.0f;
 				Move->Velocity.Y = SlideDirection.Y * 980.0f;
+				AirMomentumBoostRemaining = 1.10f;
+				Move->AirControl = 0.74f;
 			}
 			Move->Velocity.Z = JumpSpeedCm;
 			Move->SetMovementMode(MOVE_Falling);
@@ -321,6 +341,7 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	CurrentCameraOffsetZ = FMath::Lerp(CurrentCameraOffsetZ, TargetOffsetZ, BlendAlpha);
 
 	HitFlashAlpha = FMath::Max(0.0f, HitFlashAlpha - DtClamped * 2.4f);
+	ShieldBreakFlashAlpha = FMath::Max(0.0f, ShieldBreakFlashAlpha - DtClamped * 1.35f);
 	DirectionalHitRemaining = FMath::Max(0.0f, DirectionalHitRemaining - DtClamped);
 	TimeSinceDamageSec += DtClamped;
 	if (TimeSinceDamageSec >= ShieldRegenDelaySec && CurrentHealth > 0.0f && CurrentShield < MaxArenaShield)
@@ -803,6 +824,7 @@ void AFrontierCharacter::ResetArenaVitals()
 	CurrentShield = MaxArenaShield;
 	TimeSinceDamageSec = 99.0f;
 	HitFlashAlpha = 0.0f;
+	ShieldBreakFlashAlpha = 0.0f;
 	DirectionalHitRemaining = 0.0f;
 	LastDamageSourceWorld = FVector::ZeroVector;
 	bJustBrokeShield = false;
@@ -836,6 +858,8 @@ bool AFrontierCharacter::ApplyArenaDamage(float Amount)
 		if (CurrentShield <= 0.0f)
 		{
 			bJustBrokeShield = true;
+			ShieldBreakFlashAlpha = 1.0f;
+			TriggerCameraShake(0.70f);
 		}
 	}
 	if (Remaining > 0.0f)
@@ -1521,8 +1545,19 @@ void AFrontierCharacter::ApplyJumpPadLaunch(const FVector& LaunchVelocity)
 	CoyoteTimeRemaining = 0.0f;
 	JumpBufferRemaining = 0.0f;
 	AirJumpsRemaining = 1;
+	AirMomentumBoostRemaining = 1.35f;
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->AirControl = 0.74f;
+	}
 	TriggerCameraFovPunch(6.0f);
 	LaunchCharacter(LaunchVelocity, true, true);
+}
+
+float AFrontierCharacter::GetCurrentAirControl() const
+{
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	return Move ? Move->AirControl : 0.0f;
 }
 
 void AFrontierCharacter::StartGrapplePull(const FVector& TargetWorldLocation)

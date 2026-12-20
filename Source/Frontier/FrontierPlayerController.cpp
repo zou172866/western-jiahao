@@ -1895,6 +1895,12 @@ float AFrontierPlayerController::GetPlayerHitFlashAlpha() const
 	return Char ? Char->GetHitFlashAlpha() : 0.0f;
 }
 
+float AFrontierPlayerController::GetPlayerShieldBreakFlashAlpha() const
+{
+	const AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn());
+	return Char ? Char->GetShieldBreakFlashAlpha() : 0.0f;
+}
+
 bool AFrontierPlayerController::ShouldShowVitalsHud() const
 {
 	if (!IsFrontierPlayingMode(PlayMode) || IsJumpShotActive() || GetSniperScopeOverlayAlpha() > 0.55f)

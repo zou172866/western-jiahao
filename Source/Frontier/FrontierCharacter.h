@@ -231,6 +231,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	float GetHitFlashAlpha() const { return HitFlashAlpha; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	float GetShieldBreakFlashAlpha() const { return ShieldBreakFlashAlpha; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	float GetCurrentAirControl() const;
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Diagnostics")
 	bool IsGroundedOnFloor() const;
 
@@ -369,6 +375,8 @@ private:
 	float CurrentShield = MaxArenaShield;
 	float TimeSinceDamageSec = 99.0f;
 	float HitFlashAlpha = 0.0f;
+	float ShieldBreakFlashAlpha = 0.0f;
+	float AirMomentumBoostRemaining = 0.0f;
 	FVector LastDamageSourceWorld = FVector::ZeroVector;
 	float DirectionalHitRemaining = 0.0f;
 };

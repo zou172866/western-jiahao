@@ -104,6 +104,12 @@ public:
 	int32 GetReloadCompletionsCount() const { return ReloadCompletionsCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetRailMultiHitsCount() const { return RailMultiHitsCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetPointBlankShotgunHitsCount() const { return PointBlankShotgunHitsCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveKillFeedCount() const { return KillFeed.Num(); }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -266,6 +272,8 @@ private:
 	int32 TelegraphGlintsSpawnedCount = 0;
 	int32 HeavyMeleeStrikesCount = 0;
 	int32 ReloadCompletionsCount = 0;
+	int32 RailMultiHitsCount = 0;
+	int32 PointBlankShotgunHitsCount = 0;
 	int32 ShrineTrialsCompletedCount = 0;
 	bool bActiveShrineTrial = false;
 	bool bActiveShrineWasBoss = false;

@@ -1065,8 +1065,18 @@ void SFrontierOverlayWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SBorder)
 					.BorderImage(WhiteBrush)
-					.BorderBackgroundColor(FrontierPalette::PlaqueBorder)
-					.Padding(FMargin(1.0f))
+					.BorderBackgroundColor_Lambda([Owner = OwnerController]()
+					{
+						const float BreakA = Owner.IsValid() ? Owner->GetPlayerShieldBreakFlashAlpha() : 0.0f;
+						return (BreakA > 0.04f)
+							? FSlateColor(FLinearColor::LerpUsingHSV(FrontierPalette::PlaqueBorder, FrontierPalette::Aqua, BreakA))
+							: FSlateColor(FrontierPalette::PlaqueBorder);
+					})
+					.Padding_Lambda([Owner = OwnerController]()
+					{
+						const float BreakA = Owner.IsValid() ? Owner->GetPlayerShieldBreakFlashAlpha() : 0.0f;
+						return (BreakA > 0.04f) ? FMargin(2.0f) : FMargin(1.0f);
+					})
 					[
 						SNew(SBorder)
 						.BorderImage(WhiteBrush)
@@ -2373,6 +2383,32 @@ int32 SFrontierOverlayWidget::OnPaint(
 			LayerId += 3;
 		}
 
+		// 1c. Electric-Cyan Shield Shatter Edge Glint (distinct from crimson HP vignette)
+		const float ShieldBreakA = PC ? PC->GetPlayerShieldBreakFlashAlpha() : 0.0f;
+		if (ShieldBreakA > 0.04f)
+		{
+			const float CyanBands[2] = { 26.0f, 8.0f };
+			const float CyanWeights[2] = { 0.22f, 0.52f };
+			for (int32 cb = 0; cb < 2; ++cb)
+			{
+				const float T = CyanBands[cb];
+				const FLinearColor CyanCol(0.18f, 0.86f, 1.0f, ShieldBreakA * CyanWeights[cb]);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + cb,
+					AllottedGeometry.ToPaintGeometry(FVector2D(Size.X, T), FSlateLayoutTransform(FVector2D(0.0f, 0.0f))),
+					WhiteBrush, ESlateDrawEffect::None, CyanCol);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + cb,
+					AllottedGeometry.ToPaintGeometry(FVector2D(Size.X, T), FSlateLayoutTransform(FVector2D(0.0f, Size.Y - T))),
+					WhiteBrush, ESlateDrawEffect::None, CyanCol);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + cb,
+					AllottedGeometry.ToPaintGeometry(FVector2D(T, FMath::Max(0.0f, Size.Y - 2.0f * T)), FSlateLayoutTransform(FVector2D(0.0f, T))),
+					WhiteBrush, ESlateDrawEffect::None, CyanCol);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId + cb,
+					AllottedGeometry.ToPaintGeometry(FVector2D(T, FMath::Max(0.0f, Size.Y - 2.0f * T)), FSlateLayoutTransform(FVector2D(Size.X - T, T))),
+					WhiteBrush, ESlateDrawEffect::None, CyanCol);
+			}
+			LayerId += 2;
+		}
+
 		// 3b. Top-Right Western Compass Tactical Radar Minimap (Player-Up Rotating)
 		if (PC && PC->ShouldShowTacticalRadar() && RadarDiskTexture.IsValid())
 		{
@@ -3252,6 +3288,11 @@ FText SFrontierOverlayWidget::GetVitalsText() const
 	const AFrontierPlayerController* PC = OwnerController.Get();
 	const int32 Shield = PC ? PC->GetPlayerShieldInt() : 50;
 	const int32 Health = PC ? PC->GetPlayerHealthInt() : 100;
+	const bool bShieldBrokenFlash = PC && PC->GetPlayerShieldBreakFlashAlpha() > 0.05f;
+	if (bShieldBrokenFlash)
+	{
+		return FText::FromString(FString::Printf(TEXT("护盾 %d/50 破盾!  ·  生命 %d/100"), Shield, Health));
+	}
 	return FText::FromString(FString::Printf(TEXT("护盾 %d/50   ·   生命 %d/100"), Shield, Health));
 }
 
