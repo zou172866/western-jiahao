@@ -1,10 +1,11 @@
-# Unreal Engine generated / binary / cache folders (backed up externally in Frontier_Backup_20261215_Phase3)
+# Unreal Engine generated / binary / cache folders
 Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
-Content/
 SourceArt/
+Content/Developers/
+Content/Collections/
 .vs/
 *.sln
 *.suo
