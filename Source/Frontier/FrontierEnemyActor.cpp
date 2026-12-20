@@ -1,5 +1,6 @@
 #include "FrontierEnemyActor.h"
 #include "Frontier.h"
+#include "FrontierCombatVfx.h"
 
 #include "Components/PointLightComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -175,6 +176,11 @@ void AFrontierEnemyActor::InitializeEnemy(EFrontierEnemyKind InKind, const FVect
 	AttackCooldownSec = 1.65f + static_cast<float>(InSlotIndex % 4) * 0.48f;
 	AttackTelegraphSec = 0.0f;
 	AttackTelegraphAlpha = 0.0f;
+	DodgeVelocity = FVector::ZeroVector;
+	DodgeRemainingSec = 0.0f;
+	DodgeCooldownSec = 0.0f;
+	DodgeFlipSign = ((InSlotIndex % 2) == 0) ? 1.0f : -1.0f;
+	DodgesTriggeredCount = 0;
 	bEnraged = false;
 	bJustEnraged = false;
 	DeathElapsed = 0.0f;
@@ -415,6 +421,17 @@ void AFrontierEnemyActor::TickEnemy(
 			CurLoc.X = FMath::Clamp(CurLoc.X + KnockbackVelocity.X * Dt, -1420.0f, 1480.0f);
 			CurLoc.Y = FMath::Clamp(CurLoc.Y + KnockbackVelocity.Y * Dt, -980.0f, 980.0f);
 			KnockbackVelocity *= FMath::Exp(-Dt * 7.5f);
+		}
+		if (DodgeCooldownSec > 0.0f)
+		{
+			DodgeCooldownSec = FMath::Max(0.0f, DodgeCooldownSec - Dt);
+		}
+		if (DodgeRemainingSec > 0.0f)
+		{
+			DodgeRemainingSec = FMath::Max(0.0f, DodgeRemainingSec - Dt);
+			CurLoc.X = FMath::Clamp(CurLoc.X + DodgeVelocity.X * Dt, -1420.0f, 1480.0f);
+			CurLoc.Y = FMath::Clamp(CurLoc.Y + DodgeVelocity.Y * Dt, -980.0f, 980.0f);
+			MoveSpeedUsed = FMath::Max(MoveSpeedUsed, DodgeVelocity.Size2D());
 		}
 
 		FloorTraceCooldown -= Dt;
@@ -683,6 +700,24 @@ bool AFrontierEnemyActor::ApplyDamage(float Amount, bool bIsHeadshot)
 		DeathElapsed = 0.0f;
 		UE_LOG(LogFrontier, Log, TEXT("Enemy defeated: %s (Headshot=%d)"), *GetEnemyDisplayName(), bIsHeadshot ? 1 : 0);
 		return true;
+	}
+
+	// Agile Stalker & Reaper assassins trigger an evasive lateral dodge-step on non-lethal hit
+	if ((EnemyKind == EFrontierEnemyKind::Stalker || EnemyKind == EFrontierEnemyKind::Reaper) && DodgeCooldownSec <= 0.0f)
+	{
+		const FVector RightDir = FVector::CrossProduct(FVector::UpVector, GetActorForwardVector()).GetSafeNormal2D();
+		if (!RightDir.IsNearlyZero())
+		{
+			DodgeVelocity = RightDir * (820.0f * DodgeFlipSign);
+			DodgeFlipSign = -DodgeFlipSign;
+			DodgeRemainingSec = 0.28f;
+			DodgeCooldownSec = 2.4f;
+			++DodgesTriggeredCount;
+			if (UWorld* World = GetWorld())
+			{
+				AFrontierCombatVfx::SpawnImpactSpark(World, GetBodyTargetWorld(), FLinearColor(0.24f, 0.90f, 1.0f, 1.0f), 26.0f, 0.20f);
+			}
+		}
 	}
 	return false;
 }

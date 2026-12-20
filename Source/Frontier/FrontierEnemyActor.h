@@ -154,6 +154,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	bool IsTelegraphingAttack() const { return AttackTelegraphSec > 0.0f; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	bool IsDodging() const { return DodgeRemainingSec > 0.0f; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	int32 GetDodgesTriggeredCount() const { return DodgesTriggeredCount; }
+
 	FVector GetBodyTargetWorld() const;
 	FVector GetHeadTargetWorld() const;
 	FVector GetMarkerAnchorWorld() const;
@@ -182,6 +188,11 @@ private:
 
 	FVector HomeLocation = FVector::ZeroVector;
 	FVector KnockbackVelocity = FVector::ZeroVector;
+	FVector DodgeVelocity = FVector::ZeroVector;
+	float DodgeRemainingSec = 0.0f;
+	float DodgeCooldownSec = 0.0f;
+	float DodgeFlipSign = 1.0f;
+	int32 DodgesTriggeredCount = 0;
 	int32 SlotIndex = 0;
 	float MaxHP = 100.0f;
 	float CurrentHP = 100.0f;

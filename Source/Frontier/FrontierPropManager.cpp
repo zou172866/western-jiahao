@@ -4,6 +4,7 @@
 #include "FrontierChallengeManager.h"
 #include "FrontierCharacter.h"
 #include "FrontierCombatVfx.h"
+#include "FrontierGameMode.h"
 #include "FrontierPlayerController.h"
 
 #include "Camera/CameraComponent.h"
@@ -603,10 +604,28 @@ bool UFrontierPropManager::TryInteractProp(AFrontierInteractableActor* Prop, AFr
 	{
 		Prop->StartCooldown(1.5f);
 		Prop->TriggerFeedback();
-		Char->ResetToStreetSpawn();
+		UWorld* WarpWorld = CachedWorld.Get();
+		if (const AFrontierGameMode* GM = WarpWorld ? Cast<AFrontierGameMode>(WarpWorld->GetAuthGameMode()) : nullptr)
+		{
+			Char->SnapToGroundAndReset(GM->GetStreetSpawnReference(), GM->GetStreetSpawnRotation());
+		}
+		else
+		{
+			Char->ResetToStreetSpawn();
+		}
+		Char->RestoreArenaVitals(0.0f, 25.0f);
+		Char->TriggerCameraFovPunch(6.5f);
+		ChosenCue = EFrontierSfxCue::Grapple;
 		BurstColor = FLinearColor(0.32f, 0.84f, 1.0f, 1.0f);
 		BurstRadiusCm = 190.0f;
-		ShowToast(TEXT("秘藏传送门 · 已跃迁回圣城街口！"));
+		if (WarpWorld)
+		{
+			if (AFrontierCombatVfx::SpawnShockwaveRing(WarpWorld, Char->GetActorLocation(), 165.0f, BurstColor, 0.38f))
+			{
+				++PropVfxSpawnedCount;
+			}
+		}
+		ShowToast(TEXT("秘藏传送门 · 已跃迁回圣城街口 · 护盾 +25！"));
 		break;
 	}
 	default:

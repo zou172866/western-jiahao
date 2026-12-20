@@ -318,6 +318,18 @@ FVector UFrontierChallengeManager::GetFirstActivePickupLocation() const
 	return FVector::ZeroVector;
 }
 
+FVector UFrontierChallengeManager::GetFirstActiveProjectileLocation() const
+{
+	for (const TObjectPtr<AFrontierProjectileActor>& Bolt : Projectiles)
+	{
+		if (IsValid(Bolt))
+		{
+			return Bolt->GetActorLocation();
+		}
+	}
+	return FVector::ZeroVector;
+}
+
 void UFrontierChallengeManager::ClearAllEnemies()
 {
 	bActiveShrineTrial = false;
@@ -1313,6 +1325,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	LastShotHeadshots = 0;
 	TArray<AFrontierDroneActor*> HitDrones;
 	TArray<AFrontierExplosiveBarrel*> HitBarrels;
+	TArray<AFrontierProjectileActor*> HitBolts;
 	struct FEnemyHitEvent
 	{
 		AFrontierEnemyActor* Enemy = nullptr;
@@ -1400,6 +1413,19 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				if (Dist <= MeleeRangeCm + Barrel->GetHitRadiusCm() && (Dist <= 240.0f || FVector::DotProduct(ToBarrel / FMath::Max(1.0f, Dist), AimDir) >= 0.42f))
 				{
 					HitBarrels.AddUnique(Barrel);
+				}
+			}
+		}
+		// High-Noon Melee Deflection: slash incoming enemy fireballs & plasma bolts out of mid-air!
+		for (AFrontierProjectileActor* Bolt : Projectiles)
+		{
+			if (IsValid(Bolt))
+			{
+				const FVector ToBolt = Bolt->GetActorLocation() - Eye;
+				const float Dist = ToBolt.Size();
+				if (Dist <= MeleeRangeCm + 65.0f && (Dist <= 280.0f || FVector::DotProduct(ToBolt / FMath::Max(1.0f, Dist), AimDir) >= 0.35f))
+				{
+					HitBolts.AddUnique(Bolt);
 				}
 			}
 		}
@@ -1492,6 +1518,13 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			if (IsValid(Barrel) && Barrel->IsArmed() && FVector::Dist(Barrel->GetHitCenterWorld(), BlastCenter) <= Spec.BlastRadiusCm + Barrel->GetHitRadiusCm())
 			{
 				HitBarrels.AddUnique(Barrel);
+			}
+		}
+		for (AFrontierProjectileActor* Bolt : Projectiles)
+		{
+			if (IsValid(Bolt) && FVector::Dist(Bolt->GetActorLocation(), BlastCenter) <= Spec.BlastRadiusCm)
+			{
+				HitBolts.AddUnique(Bolt);
 			}
 		}
 	}
@@ -1698,6 +1731,27 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				}
 			}
 
+			// High-Noon Gunfighter Intercept: shoot glowing enemy plasma bolts/fireballs mid-air!
+			for (AFrontierProjectileActor* Bolt : Projectiles)
+			{
+				if (!IsValid(Bolt) || HitBolts.Contains(Bolt))
+				{
+					continue;
+				}
+				const FVector BoltLoc = Bolt->GetActorLocation();
+				const FVector BDiff = BoltLoc - Eye;
+				const float BAlong = FVector::DotProduct(BDiff, RayDir);
+				if (BAlong <= 0.0f || BAlong >= Spec.MaxRangeCm)
+				{
+					continue;
+				}
+				const FVector BPerp = BDiff - BAlong * RayDir;
+				if (BPerp.SizeSquared() <= 54.0f * 54.0f)
+				{
+					HitBolts.AddUnique(Bolt);
+				}
+			}
+
 			FVector TracerEnd = Eye + RayDir * FMath::Min(Spec.MaxRangeCm, 5200.0f);
 			if (BestBarrel)
 			{
@@ -1739,6 +1793,47 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	bool bAnyCrit = false;
 	bool bAnyKill = false;
 	const int32 Goal = GetTotalTargets();
+
+	if (HitBolts.Num() > 0)
+	{
+		bAnyHit = true;
+		bAnyCrit = true;
+		int32 InterceptedNow = 0;
+		for (AFrontierProjectileActor* Bolt : HitBolts)
+		{
+			if (IsValid(Bolt))
+			{
+				const FVector BoltLoc = Bolt->GetActorLocation();
+				Projectiles.Remove(Bolt);
+				Bolt->Destroy();
+				++InterceptedNow;
+				++ProjectilesInterceptedCount;
+				if (World)
+				{
+					if (AFrontierCombatVfx::SpawnImpactSpark(World, BoltLoc, FLinearColor(0.24f, 0.94f, 1.0f, 1.0f), 32.0f, 0.22f))
+					{
+						++VfxSpawnCount;
+					}
+					if (AFrontierCombatVfx::SpawnShockwaveRing(World, BoltLoc, 78.0f, FLinearColor(1.0f, 0.84f, 0.26f, 1.0f), 0.26f))
+					{
+						++VfxSpawnCount;
+					}
+				}
+			}
+		}
+		if (InterceptedNow > 0)
+		{
+			if (Shooter)
+			{
+				Shooter->RestoreArenaVitals(0.0f, 8.0f * static_cast<float>(InterceptedNow));
+				Shooter->TriggerCameraFovPunch(1.5f);
+			}
+			ShowCombatBanner(
+				FString::Printf(TEXT("弹幕拦截！  ·  击碎 %d 枚弹丸 · 护盾 +%d"), InterceptedNow, InterceptedNow * 8),
+				2.0f,
+				false);
+		}
+	}
 
 	if (HitBarrels.Num() > 0)
 	{

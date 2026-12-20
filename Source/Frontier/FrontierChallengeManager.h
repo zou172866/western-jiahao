@@ -132,6 +132,12 @@ public:
 	int32 GetProjectilesSpawnedCount() const { return ProjectilesSpawnedCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetProjectilesInterceptedCount() const { return ProjectilesInterceptedCount; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	FVector GetFirstActiveProjectileLocation() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetPlayerDamageEventsCount() const { return PlayerDamageEventsCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -282,6 +288,7 @@ private:
 	bool bActiveShrineTrial = false;
 	bool bActiveShrineWasBoss = false;
 	int32 ProjectilesSpawnedCount = 0;
+	int32 ProjectilesInterceptedCount = 0;
 	int32 PlayerDamageEventsCount = 0;
 	int32 BarrelDetonationsCount = 0;
 	int32 PickupsSpawnedCount = 0;
