@@ -409,6 +409,17 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 		{
 			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::ShieldRecharge, bMuted);
 		}
+		if (Char->ConsumeJustLanded() && AudioSynth)
+		{
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::FootLand, bMuted);
+		}
+		bool bStepSprinting = false;
+		bool bStepCrouching = false;
+		if (Char->ConsumeJustStepped(bStepSprinting, bStepCrouching) && AudioSynth)
+		{
+			AudioSynth->PlayFootstepCue(GetWorld(), bStepSprinting, bStepCrouching, bMuted);
+		}
+		Char->ConsumeJustKnifeDrawLocked();
 		const float ReloadRem = ChallengeManager ? ChallengeManager->GetReloadRemaining() : 0.0f;
 		const float ReloadTotal = ChallengeManager ? ChallengeManager->GetActiveReloadDuration() : 1.35f;
 		Char->UpdateViewmodel(DeltaTime, true, bAimingNow, ReloadRem, ReloadTotal);
@@ -880,7 +891,13 @@ void AFrontierPlayerController::FinishChallenge()
 
 	if (AudioSynth)
 	{
+		AudioSynth->StopKnifeDrawAudio();
+		AudioSynth->StopBoltAudio();
 		AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::End, bMuted);
+		if (bWonLastChallenge)
+		{
+			AudioSynth->PlayJiahaoVoice(GetWorld(), EFrontierSfxCue::VoiceWipe, bMuted);
+		}
 	}
 	if (AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn()))
 	{
@@ -1317,14 +1334,25 @@ void AFrontierPlayerController::SelectWeaponById(EFrontierWeaponId WeaponId)
 	{
 		ChallengeManager->SetActiveWeapon(WeaponId);
 	}
+	int32 DrawVariant = 0;
 	if (AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn()))
 	{
+		// Keep knife skin synced first without overwriting the snap draw flourish triggered by SetEquippedWeapon(Knife)
+		Char->SetKnifeSkin(EquippedKnifeSkinId, /*bTriggerDrawFlourish=*/false);
 		Char->SetEquippedWeapon(WeaponId);
-		Char->SetKnifeSkin(EquippedKnifeSkinId);
+		DrawVariant = Char->GetKnifeDrawVariant();
 	}
 	if (AudioSynth && IsFrontierPlayingMode(PlayMode))
 	{
-		AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::Switch, bMuted);
+		if (WeaponId == EFrontierWeaponId::Knife)
+		{
+			AudioSynth->PlayKnifeDrawCue(GetWorld(), EquippedKnifeSkinId, DrawVariant, bMuted);
+		}
+		else
+		{
+			AudioSynth->StopKnifeDrawAudio();
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::Switch, bMuted);
+		}
 	}
 	UE_LOG(LogFrontier, Log, TEXT("Equipped weapon -> %s"), FrontierArsenal::GetWeaponSpec(WeaponId).CodeName);
 }
@@ -1332,17 +1360,23 @@ void AFrontierPlayerController::SelectWeaponById(EFrontierWeaponId WeaponId)
 void AFrontierPlayerController::SelectKnifeSkinById(EFrontierKnifeSkinId SkinId)
 {
 	EquippedKnifeSkinId = SkinId;
-	if (AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn()))
-	{
-		Char->SetKnifeSkin(SkinId);
-	}
 	if (EquippedWeaponId != EFrontierWeaponId::Knife)
 	{
+		// Switching from firearm into knife with the selected skin plays V13.4 snap draw + real cold-steel foley once
 		SelectWeaponById(EFrontierWeaponId::Knife);
 	}
-	else if (AudioSynth && IsFrontierPlayingMode(PlayMode))
+	else
 	{
-		AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::Switch, bMuted);
+		int32 DrawVariant = 0;
+		if (AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn()))
+		{
+			Char->SetKnifeSkin(SkinId, /*bTriggerDrawFlourish=*/true);
+			DrawVariant = Char->GetKnifeDrawVariant();
+		}
+		if (AudioSynth && IsFrontierPlayingMode(PlayMode))
+		{
+			AudioSynth->PlayKnifeDrawCue(GetWorld(), SkinId, DrawVariant, bMuted);
+		}
 	}
 	UE_LOG(LogFrontier, Log, TEXT("Equipped V1 knife skin -> %s"), FrontierArsenal::GetKnifeSpec(SkinId).CodeName);
 }
@@ -1402,6 +1436,11 @@ void AFrontierPlayerController::TriggerInspectGesture()
 	if (AFrontierCharacter* Char = Cast<AFrontierCharacter>(GetPawn()))
 	{
 		Char->TriggerHandGesture(EFrontierHandGesture::Inspect);
+		if (AudioSynth && EquippedWeaponId == EFrontierWeaponId::Knife)
+		{
+			AudioSynth->StopKnifeDrawAudio();
+			AudioSynth->PlayCue(GetWorld(), EFrontierSfxCue::KnifeInspect, bMuted);
+		}
 	}
 }
 

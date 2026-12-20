@@ -620,6 +620,7 @@ void UFrontierChallengeManager::StartRun(bool bInChallengeMode)
 	WaveIndex = 0;
 	WaveDelayRemaining = 0.0f;
 	CooldownRemaining = 0.0f;
+	AwmBoltDelayRemaining = 0.0f;
 	ReloadRemaining = 0.0f;
 	ActiveReloadTotal = FMath::Max(0.25f, ActiveSpec.ReloadDurationSec);
 	TemporaryReloadScale = 1.0f;
@@ -689,6 +690,7 @@ void UFrontierChallengeManager::StartEnemyWaveRun()
 	WaveIndex = 0;
 	WaveDelayRemaining = 0.0f;
 	CooldownRemaining = 0.0f;
+	AwmBoltDelayRemaining = 0.0f;
 	ReloadRemaining = 0.0f;
 	ActiveReloadTotal = FMath::Max(0.25f, ActiveSpec.ReloadDurationSec);
 	TemporaryReloadScale = 1.0f;
@@ -735,6 +737,7 @@ void UFrontierChallengeManager::RestoreState(
 	ElapsedSec = FMath::Clamp(InElapsed, 0.0f, TimeLimitSec);
 	WaveDelayRemaining = 0.0f;
 	CooldownRemaining = 0.0f;
+	AwmBoltDelayRemaining = 0.0f;
 	ReloadRemaining = 0.0f;
 	FlashRemaining = 0.0f;
 	HitMarkerRemaining = 0.0f;
@@ -791,9 +794,14 @@ void UFrontierChallengeManager::SetActiveWeapon(EFrontierWeaponId InWeaponId)
 
 	ActiveWeaponId = InWeaponId;
 	ReloadRemaining = 0.0f;
-	CooldownRemaining = 0.14f;
+	AwmBoltDelayRemaining = 0.0f;
+	if (AudioSynth)
+	{
+		AudioSynth->StopBoltAudio();
+	}
 
 	const FFrontierWeaponSpec& NewSpec = FrontierArsenal::GetWeaponSpec(ActiveWeaponId);
+	CooldownRemaining = NewSpec.bIsMelee ? 0.0f : 0.14f;
 	ActiveReloadTotal = FMath::Max(0.25f, NewSpec.ReloadDurationSec * TemporaryReloadScale);
 	if (NewSpec.bIsMelee)
 	{
@@ -902,6 +910,18 @@ bool UFrontierChallengeManager::TickRun(
 		if (TemporaryReloadRemaining <= 0.0f)
 		{
 			TemporaryReloadScale = 1.0f;
+		}
+	}
+
+	if (AwmBoltDelayRemaining > 0.0f)
+	{
+		AwmBoltDelayRemaining = FMath::Max(0.0f, AwmBoltDelayRemaining - DeltaSeconds);
+		if (AwmBoltDelayRemaining <= 0.0f && ActiveWeaponId == EFrontierWeaponId::AWM && ReloadRemaining <= 0.0f)
+		{
+			if (AudioSynth)
+			{
+				AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::AwmBolt, bMuted);
+			}
 		}
 	}
 
@@ -1242,9 +1262,23 @@ bool UFrontierChallengeManager::TryReload(bool bMuted)
 	{
 		ActiveReloadTotal = FMath::Max(0.25f, Spec.ReloadDurationSec * TemporaryReloadScale);
 		ReloadRemaining = ActiveReloadTotal;
+		AwmBoltDelayRemaining = 0.0f;
 		if (AudioSynth)
 		{
-			AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Load, bMuted);
+			EFrontierSfxCue ReloadCue = EFrontierSfxCue::ReloadRifle;
+			if (ActiveWeaponId == EFrontierWeaponId::AWM)
+			{
+				ReloadCue = EFrontierSfxCue::AwmBolt;
+			}
+			else if (ActiveWeaponId == EFrontierWeaponId::Revolver)
+			{
+				ReloadCue = EFrontierSfxCue::ReloadPistol;
+			}
+			else if (ActiveWeaponId == EFrontierWeaponId::PlungerDetonator)
+			{
+				ReloadCue = EFrontierSfxCue::C4Click;
+			}
+			AudioSynth->PlayCue(CachedWorld.Get(), ReloadCue, bMuted);
 		}
 		return true;
 	}
@@ -1306,7 +1340,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 		EFrontierSfxCue Cue = EFrontierSfxCue::Shot;
 		switch (ActiveWeaponId)
 		{
-		case EFrontierWeaponId::Knife:            Cue = EFrontierSfxCue::Slash; break;
+		case EFrontierWeaponId::Knife:            Cue = bIsHeavyKnife ? EFrontierSfxCue::SlashHeavy : EFrontierSfxCue::Slash; break;
 		case EFrontierWeaponId::PlungerDetonator: Cue = EFrontierSfxCue::Explode; break;
 		case EFrontierWeaponId::Revolver:         Cue = EFrontierSfxCue::ShotRevolver; break;
 		case EFrontierWeaponId::Winchester:       Cue = EFrontierSfxCue::ShotWinchester; break;
@@ -1317,6 +1351,11 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 		default:                                  Cue = EFrontierSfxCue::Shot; break;
 		}
 		AudioSynth->PlayCue(CachedWorld.Get(), Cue, bMuted);
+	}
+	if (ActiveWeaponId == EFrontierWeaponId::AWM && Magazine > 0)
+	{
+		// Schedule real Tikka T3 bolt-action cycle ~160ms after AWM .338 report (cancelled on 3-1 quick-switch)
+		AwmBoltDelayRemaining = 0.16f;
 	}
 
 	UCameraComponent* Cam = Shooter->GetFirstPersonCamera();
@@ -2083,17 +2122,57 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 		bLastHitCritical = bAnyCrit || bAnyKill;
 		if (AudioSynth)
 		{
-			if (bAnyCrit)
+			bool bHitArmoredTarget = (HitDrones.Num() > 0 || HitBolts.Num() > 0);
+			if (!bHitArmoredTarget)
+			{
+				for (const FEnemyHitEvent& Ev : EnemyHits)
+				{
+					if (!IsValid(Ev.Enemy))
+					{
+						continue;
+					}
+					const EFrontierEnemyKind Kind = Ev.Enemy->GetEnemyKind();
+					if (Kind == EFrontierEnemyKind::Loader ||
+						Kind == EFrontierEnemyKind::Trooper ||
+						Kind == EFrontierEnemyKind::Juggernaut ||
+						Kind == EFrontierEnemyKind::Bastion ||
+						Kind == EFrontierEnemyKind::Prism ||
+						Kind == EFrontierEnemyKind::Boss ||
+						Kind == EFrontierEnemyKind::Archon ||
+						Kind == EFrontierEnemyKind::Leviathan ||
+						Kind == EFrontierEnemyKind::Pulsar ||
+						Kind == EFrontierEnemyKind::Tesseract)
+					{
+						bHitArmoredTarget = true;
+						break;
+					}
+				}
+			}
+
+			if (Spec.bIsMelee)
+			{
+				AudioSynth->PlayCue(World, EFrontierSfxCue::HitMelee, bMuted);
+				if (bAnyCrit)
+				{
+					AudioSynth->PlayCue(World, EFrontierSfxCue::HeadshotCrit, bMuted);
+				}
+			}
+			else if (bAnyCrit)
 			{
 				AudioSynth->PlayCue(World, EFrontierSfxCue::HeadshotCrit, bMuted);
 			}
 			else
 			{
-				AudioSynth->PlayCue(World, EFrontierSfxCue::Hit, bMuted);
+				AudioSynth->PlayCue(World, bHitArmoredTarget ? EFrontierSfxCue::HitArmor : EFrontierSfxCue::Hit, bMuted);
 			}
+
 			if (bAnyKill && EnemyHits.Num() > 0)
 			{
 				AudioSynth->PlayCue(World, EFrontierSfxCue::EnemyDeath, bMuted);
+				if (bAnyCrit || KillStreakCount >= 2)
+				{
+					AudioSynth->PlayJiahaoVoice(World, EFrontierSfxCue::VoiceKill, bMuted);
+				}
 			}
 		}
 	}

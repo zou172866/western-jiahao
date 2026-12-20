@@ -160,6 +160,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
 	int32 GetDodgesTriggeredCount() const { return DodgesTriggeredCount; }
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetMaxJointContinuityErrorCm() const { return LastMaxJointErrorCm; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetFootStrideSpreadCm() const { return LastFootStrideSpreadCm; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetCurrentFootLiftCm() const { return LastMaxFootLiftCm; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Enemy")
+	float GetHandToGripMaxErrorCm() const { return LastHandToGripErrorCm; }
+
 	FVector GetBodyTargetWorld() const;
 	FVector GetHeadTargetWorld() const;
 	FVector GetMarkerAnchorWorld() const;
@@ -174,9 +186,70 @@ protected:
 	TObjectPtr<UPointLightComponent> BossAuraLight;
 
 private:
+	struct FHumanoidLimbBind
+	{
+		FVector Origin = FVector::ZeroVector;
+		FVector Mid = FVector::ZeroVector;
+		FVector Tip = FVector::ZeroVector;
+		FVector Pole = FVector(0.0f, 1.0f, 0.0f);
+		float ProximalLen = 40.0f;
+		float DistalLen = 40.0f;
+		bool bValid = false;
+	};
+
+	struct FHumanoidLegState
+	{
+		FHumanoidLimbBind Bind;
+		FVector2D WorldXY = FVector2D::ZeroVector;
+		float WorldYawRad = 0.0f;
+		FVector2D FromXY = FVector2D::ZeroVector;
+		float FromYawRad = 0.0f;
+		FVector2D GoalXY = FVector2D::ZeroVector;
+		float GoalYawRad = 0.0f;
+		float ElapsedSec = 0.0f;
+		float DurationSec = 0.0f;
+		float LiftCm = 0.0f;
+		float PitchRad = 0.0f;
+	};
+
+	struct FHumanoidGaitState
+	{
+		bool bInitialized = false;
+		FVector PrevLoc = FVector::ZeroVector;
+		float HeadingYawRad = 0.0f;
+		float ChestYawRad = 0.0f;
+		float GazeYawRad = 0.0f;
+		FVector2D VelXY = FVector2D::ZeroVector;
+		float YawRateRad = 0.0f;
+		float StepAccum = 0.90f;
+		int32 NextLeg = 0;
+		bool bFromRest = true;
+		float Weight = 0.0f;
+		float StrideSwing = 0.0f;
+		float PelvisDropCm = 0.0f;
+		float ChestDropCm = 0.0f;
+		float AimAlpha = 0.0f;
+		float RecoilKick = 0.0f;
+		FHumanoidLegState Legs[2];
+		FHumanoidLimbBind Arms[2];
+		FVector PelvisBind = FVector::ZeroVector;
+		FVector ChestBind = FVector::ZeroVector;
+		FVector HeadBind = FVector::ZeroVector;
+		FVector GripBind = FVector::ZeroVector;
+		FName PropBoneName = FName(TEXT("Grip"));
+		FVector DialBind[2] = { FVector::ZeroVector, FVector::ZeroVector };
+		bool bHasDials = false;
+		bool bHasCompleteHumanoidRig = false;
+	};
+
 	void CaptureBaseBoneTransforms();
+	void InitHumanoidGaitRig();
+	void ResetHumanoidFootAnchors(const FVector& CurLoc, float ActorYawRad, float Scale);
+	void ApplyHumanoidIkLocomotion(float DeltaSeconds, const FVector& CurLoc, float ActorYawRad, float Scale);
+	void ApplyWeaverGlideRig(float DeltaSeconds);
 	void ApplyProceduralRig(float DeltaSeconds, float HorizontalSpeedCm, const FVector& PlayerLocation);
 	void ApplyBoneDelta(FName BoneName, const FRotator& DeltaRot, const FVector& DeltaTranslation = FVector::ZeroVector);
+	void WriteFullBoneDeltas(const TMap<FName, FTransform>& BoneDeltas);
 	bool TraceFloorAt(const FVector& Pos, float& OutFloorZ) const;
 
 	EFrontierEnemyKind EnemyKind = EFrontierEnemyKind::Goblin;
@@ -211,8 +284,14 @@ private:
 	bool bHasCachedFloorZ = false;
 	float LastFloorGapCm = 0.0f;
 	float LastProceduralBoneAngleDeg = 0.0f;
+	float LastMaxJointErrorCm = 0.0f;
+	float LastFootStrideSpreadCm = 0.0f;
+	float LastMaxFootLiftCm = 0.0f;
+	float LastHandToGripErrorCm = 0.0f;
 	float BaseVisualScale = 1.0f;
 
+	TArray<FName> OrderedBoneNames;
 	TMap<FName, FTransform> BaseBoneTransforms;
+	FHumanoidGaitState GaitState;
 	bool bHasHeadBone = false;
 };

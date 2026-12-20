@@ -285,6 +285,7 @@ private:
 	int32 WaveIndex = 0;
 	float WaveDelayRemaining = 0.0f;
 	float CooldownRemaining = 0.0f;
+	float AwmBoltDelayRemaining = 0.0f;
 	float ReloadRemaining = 0.0f;
 	float ActiveReloadTotal = ReloadDurationSec;
 	float TemporaryReloadScale = 1.0f;

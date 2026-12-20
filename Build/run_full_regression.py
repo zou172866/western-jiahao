@@ -48,6 +48,8 @@ SUITES = [
     ("opt_r28_deflect", "test_opt_round28_deflect_dodge.py", "opt_round28_deflect_dodge_report.json"),
     ("opt_r29_air", "test_opt_round29_air_scope_speed.py", "opt_round29_air_scope_speed_report.json"),
     ("opt_r30_rank", "test_opt_round30_rank_combo.py", "opt_round30_rank_combo_report.json"),
+    ("opt_r31_audio_knife", "test_opt_round31_real_audio_knife_draw.py", "opt_round31_audio_knife_report.json"),
+    ("opt_r32_hitsfx_walk", "test_opt_round32_hitsfx_enemy_walk.py", "opt_round32_hitsfx_walk_report.json"),
 ]
 
 

@@ -16,6 +16,98 @@
 #include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+	struct FKnifeDrawTiming
+	{
+		float DurationSec;
+		float LockSec;
+		int32 Spins;
+	};
+
+	// Exact V13.3/V13.4 KNIFE_SNAP_DRAW timing from kairos-fps-western/src/engine/knifeGeometry.ts
+	FKnifeDrawTiming GetKnifeDrawTiming(EFrontierKnifeSkinId SkinId)
+	{
+		switch (SkinId)
+		{
+		case EFrontierKnifeSkinId::Karambit:  return { 1.76f, 1.54f, 4 };
+		case EFrontierKnifeSkinId::Katana:    return { 1.88f, 1.66f, 4 };
+		case EFrontierKnifeSkinId::Kunai:     return { 1.72f, 1.50f, 4 };
+		case EFrontierKnifeSkinId::Phase:     return { 1.84f, 1.62f, 4 };
+		case EFrontierKnifeSkinId::Scythe:    return { 1.96f, 1.72f, 4 };
+		case EFrontierKnifeSkinId::Butterfly:
+		default:                              return { 1.80f, 1.58f, 4 };
+		}
+	}
+
+	// C2-continuous quintic smoothstep matching knifeDrawPose.ts
+	float QuinticSmoothstep(float Lo, float Hi, float X)
+	{
+		const float U = FMath::Clamp((X - Lo) / FMath::Max(1e-5f, Hi - Lo), 0.0f, 1.0f);
+		return U * U * U * (U * (U * 6.0f - 15.0f) + 10.0f);
+	}
+
+	// Snap curve f(t) = 1 - (1-t)^2 * (1 - 2.2 t^2): brisk launch, 1.7% overshoot, zero-slope lock
+	float SnapCurveV13(float T)
+	{
+		const float U = FMath::Clamp(T, 0.0f, 1.0f);
+		const float Inv = 1.0f - U;
+		return 1.0f - Inv * Inv * (1.0f - 2.2f * U * U);
+	}
+
+	// V13.3 near-uniform spin curve f(t) = (13/12)*(t - t^13/13), f'(1)=0 (C1 lock, -13.3% peak blur)
+	float SpinCurveV13(float T)
+	{
+		const float U = FMath::Clamp(T, 0.0f, 1.0f);
+		const float U2 = U * U;
+		const float U4 = U2 * U2;
+		const float U12 = U4 * U4 * U4;
+		return (13.0f / 12.0f) * (U - (U12 * U) / 13.0f);
+	}
+
+	// Ballistic airborne toss arc over [Launch, Land]
+	float TossParabolaV13(float P, float Launch, float Land)
+	{
+		if (P <= Launch || P >= Land)
+		{
+			return 0.0f;
+		}
+		const float U = FMath::Clamp((P - Launch) / FMath::Max(1e-5f, Land - Launch), 0.0f, 1.0f);
+		const float S = FMath::Sin(U * PI);
+		return S * (0.72f + 0.28f * S);
+	}
+
+	// Weighted palm-catch impact recoil over [Land, 1]: exact 0 at Land and 1
+	float CatchImpactV13(float P, float Land)
+	{
+		if (P <= Land || P >= 1.0f)
+		{
+			return 0.0f;
+		}
+		const float U = FMath::Clamp((P - Land) / FMath::Max(1e-5f, 1.0f - Land), 0.0f, 1.0f);
+		const float Inv = 1.0f - U;
+		return FMath::Sin(U * PI) * Inv * Inv * 2.6f;
+	}
+
+	// Smooth wrist-catch micro-settle over [Start, 1]
+	float DampedCatchV13(float P, float Start)
+	{
+		const float U = QuinticSmoothstep(Start, 1.0f, P);
+		return FMath::Sin(U * PI) * (1.0f - U * 0.45f);
+	}
+
+	float EaseInOutSineV13(float U)
+	{
+		const float C = FMath::Clamp(U, 0.0f, 1.0f);
+		return 0.5f - 0.5f * FMath::Cos(PI * C);
+	}
+
+	float EaseInOutRangeV13(float Lo, float Hi, float P)
+	{
+		return EaseInOutSineV13((P - Lo) / FMath::Max(1e-5f, Hi - Lo));
+	}
+}
+
 AFrontierCharacter::AFrontierCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -117,6 +209,14 @@ AFrontierCharacter::AFrontierCharacter()
 	{
 		RightHandMesh->SetSkeletalMeshAsset(RightHandAsset.Object);
 	}
+
+	KnifeOpenHandMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("KnifeOpenHandMesh"));
+	KnifeOpenHandMesh->SetupAttachment(WeaponPivot);
+	KnifeOpenHandMesh->SetRelativeLocation(FVector(112.0f, 12.0f, -8.0f));
+	KnifeOpenHandMesh->SetRelativeRotation(FRotator(10.0f, -14.0f, -10.0f));
+	KnifeOpenHandMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	KnifeOpenHandMesh->SetCastShadow(false);
+	KnifeOpenHandMesh->SetVisibility(false);
 
 	if (USkeletalMeshComponent* CharacterMesh = GetMesh())
 	{
@@ -324,11 +424,15 @@ void AFrontierCharacter::Tick(float DeltaSeconds)
 	UpdateMovementSpeed();
 
 	const float DtClamped = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
-	if (!bWasGroundedLastTick && bGrounded && PrevVelocityZ < -420.0f)
+	if (!bWasGroundedLastTick && bGrounded && PrevVelocityZ < -260.0f)
 	{
-		const float ImpactStrength = FMath::Clamp((-PrevVelocityZ - 420.0f) / 900.0f, 0.25f, 1.0f);
-		LandDipAlpha = FMath::Max(LandDipAlpha, ImpactStrength);
-		TriggerCameraShake(ImpactStrength * 0.24f);
+		bJustLanded = true;
+		if (PrevVelocityZ < -420.0f)
+		{
+			const float ImpactStrength = FMath::Clamp((-PrevVelocityZ - 420.0f) / 900.0f, 0.25f, 1.0f);
+			LandDipAlpha = FMath::Max(LandDipAlpha, ImpactStrength);
+			TriggerCameraShake(ImpactStrength * 0.24f);
+		}
 	}
 	bWasGroundedLastTick = bGrounded;
 	PrevVelocityZ = Move ? Move->Velocity.Z : 0.0f;
@@ -538,6 +642,54 @@ void AFrontierCharacter::EnsureArsenalAssetsLoaded()
 		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetRightHandAssetPath(EFrontierRightHandPose::Knife));
 	CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Thumb)] =
 		LoadObject<USkeletalMesh>(nullptr, FrontierArsenal::GetRightHandAssetPath(EFrontierRightHandPose::Thumb));
+
+	if (KnifeOpenHandMesh && CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Open)])
+	{
+		KnifeOpenHandMesh->SetSkeletalMeshAsset(CachedRightHandMeshes[static_cast<int32>(EFrontierRightHandPose::Open)]);
+	}
+}
+
+FVector AFrontierCharacter::GetKnifeMecCenterInPivot(EFrontierKnifeSkinId SkinId) const
+{
+	const FFrontierKnifeSpec& KSpec = FrontierArsenal::GetKnifeSpec(SkinId);
+	if (const TObjectPtr<UStaticMesh>* Found = KnifeStaticMeshes.Find(SkinId))
+	{
+		if (*Found)
+		{
+			const FVector LocalCenter = (*Found)->GetBoundingBox().GetCenter();
+			const FTransform MeshRel(KSpec.LocalRotation, KSpec.LocalLocation, KSpec.LocalScale);
+			return MeshRel.TransformPosition(LocalCenter);
+		}
+	}
+	return KSpec.LocalLocation + FVector(0.0f, 0.0f, 40.0f);
+}
+
+FVector AFrontierCharacter::GetKnifeBroadsideAxisInPivot(EFrontierKnifeSkinId SkinId) const
+{
+	const FFrontierKnifeSpec& KSpec = FrontierArsenal::GetKnifeSpec(SkinId);
+	FVector ThinAxisMesh = FVector::ForwardVector;
+	if (const TObjectPtr<UStaticMesh>* Found = KnifeStaticMeshes.Find(SkinId))
+	{
+		if (*Found)
+		{
+			const FVector Ext = (*Found)->GetBoundingBox().GetExtent();
+			if (Ext.Y <= Ext.X && Ext.Y <= Ext.Z)
+			{
+				ThinAxisMesh = FVector::RightVector;
+			}
+			else if (Ext.Z <= Ext.X && Ext.Z <= Ext.Y)
+			{
+				ThinAxisMesh = FVector::UpVector;
+			}
+		}
+	}
+	FVector AxisInPivot = KSpec.LocalRotation.RotateVector(ThinAxisMesh).GetSafeNormal();
+	// Canonicalize sign so broadside spin direction matches across all 6 skins
+	if (AxisInPivot.Y > 0.0f)
+	{
+		AxisInPivot = -AxisInPivot;
+	}
+	return AxisInPivot.IsNearlyZero() ? FVector(0.0f, -1.0f, 0.0f) : AxisInPivot;
 }
 
 void AFrontierCharacter::ApplyHandMeshes(EFrontierLeftHandPose LeftPose, EFrontierRightHandPose RightPose)
@@ -574,6 +726,7 @@ void AFrontierCharacter::ApplyLoadoutVisuals()
 		if (PlungerMesh) PlungerMesh->SetVisibility(false);
 		if (KnifeMesh) KnifeMesh->SetVisibility(false);
 		if (C4HoldMesh) C4HoldMesh->SetVisibility(false);
+		if (KnifeOpenHandMesh) KnifeOpenHandMesh->SetVisibility(false);
 		ApplyHandMeshes(EFrontierLeftHandPose::Open, EFrontierRightHandPose::Thumb);
 		if (LeftHandMesh) LeftHandMesh->SetVisibility(true);
 		if (RightHandMesh) RightHandMesh->SetVisibility(true);
@@ -671,6 +824,57 @@ void AFrontierCharacter::ApplyLoadoutVisuals()
 		RightHandMesh->SetRelativeRotation(Spec.RightHandRotation);
 		RightHandMesh->SetVisibility(Spec.bShowRightHand);
 	}
+	if (KnifeOpenHandMesh)
+	{
+		KnifeOpenHandMesh->SetVisibility(false);
+	}
+}
+
+void AFrontierCharacter::StartKnifeDrawFlourish(bool bTossStyle)
+{
+	const FKnifeDrawTiming Timing = GetKnifeDrawTiming(EquippedKnifeSkinId);
+	KnifeDrawSeq = (KnifeDrawSeq + 1) % 10000;
+	KnifeDrawVariant = (KnifeDrawSeq % 2 == 0) ? 1 : 0;
+	bKnifeDrawTossStyle = bTossStyle;
+	KnifeDrawDuration = Timing.DurationSec;
+	KnifeDrawLockSec = Timing.LockSec;
+	KnifeDrawTimer = Timing.DurationSec;
+	bKnifeDrawLockPunched = false;
+	bJustKnifeDrawLocked = false;
+	MeleeSwingAlpha = 0.0f;
+	bMeleeHeavySwing = false;
+	MeleeComboStep = 0;
+	MeleeComboResetTimer = 0.0f;
+	ActiveGesture = EFrontierHandGesture::None;
+	GestureElapsed = 0.0f;
+	GestureDuration = 0.0f;
+	InspectChainCount = 0;
+	SwitchDrawRemaining = 0.0f;
+}
+
+void AFrontierCharacter::CancelKnifeDraw()
+{
+	KnifeDrawTimer = 0.0f;
+	bKnifeDrawLockPunched = true;
+	bJustKnifeDrawLocked = false;
+	if (KnifeOpenHandMesh)
+	{
+		KnifeOpenHandMesh->SetVisibility(false);
+	}
+}
+
+float AFrontierCharacter::GetKnifeDrawProgress() const
+{
+	if (KnifeDrawTimer <= 0.0f || KnifeDrawDuration <= SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+	return FMath::Clamp(1.0f - (KnifeDrawTimer / KnifeDrawDuration), 0.0f, 1.0f);
+}
+
+bool AFrontierCharacter::IsKnifeOpenHandVisible() const
+{
+	return KnifeOpenHandMesh && KnifeOpenHandMesh->IsVisible();
 }
 
 void AFrontierCharacter::SetEquippedWeapon(EFrontierWeaponId InWeaponId)
@@ -684,6 +888,7 @@ void AFrontierCharacter::SetEquippedWeapon(EFrontierWeaponId InWeaponId)
 	ActiveGesture = EFrontierHandGesture::None;
 	GestureElapsed = 0.0f;
 	GestureDuration = 0.0f;
+	InspectChainCount = 0;
 	ScopeZoomAlpha = 0.0f;
 	RecoilKick = 0.0f;
 	LeverCycleAlpha = 0.0f;
@@ -693,16 +898,27 @@ void AFrontierCharacter::SetEquippedWeapon(EFrontierWeaponId InWeaponId)
 	MeleeComboStep = 0;
 	MeleeComboResetTimer = 0.0f;
 	PlungerDepressAlpha = 0.0f;
-	SwitchDrawRemaining = 0.22f;
+	if (InWeaponId == EFrontierWeaponId::Knife)
+	{
+		StartKnifeDrawFlourish(/*bTossStyle=*/false);
+	}
+	else
+	{
+		CancelKnifeDraw();
+		SwitchDrawRemaining = 0.22f;
+	}
 	ApplyLoadoutVisuals();
 }
 
-void AFrontierCharacter::SetKnifeSkin(EFrontierKnifeSkinId InSkinId)
+void AFrontierCharacter::SetKnifeSkin(EFrontierKnifeSkinId InSkinId, bool bTriggerDrawFlourish)
 {
 	EquippedKnifeSkinId = InSkinId;
 	if (EquippedWeaponId == EFrontierWeaponId::Knife)
 	{
-		SwitchDrawRemaining = 0.16f;
+		if (bTriggerDrawFlourish)
+		{
+			StartKnifeDrawFlourish(/*bTossStyle=*/true);
+		}
 		ApplyLoadoutVisuals();
 	}
 }
@@ -714,21 +930,40 @@ void AFrontierCharacter::TriggerHandGesture(EFrontierHandGesture InGesture)
 		CancelHandGesture();
 		return;
 	}
+	CancelKnifeDraw();
+	const bool bChainedKnifeInspect =
+		(InGesture == EFrontierHandGesture::Inspect) &&
+		(EquippedWeaponId == EFrontierWeaponId::Knife) &&
+		(ActiveGesture == EFrontierHandGesture::Inspect) &&
+		(GestureElapsed > 0.06f);
+
 	ActiveGesture = InGesture;
 	GestureElapsed = 0.0f;
 	switch (InGesture)
 	{
 	case EFrontierHandGesture::ThumbsDown:
+		InspectChainCount = 0;
 		GestureDuration = 1.45f;
 		ScopeZoomAlpha = 0.0f;
 		break;
 	case EFrontierHandGesture::Inspect:
-		GestureDuration = 1.35f;
+		if (EquippedWeaponId == EFrontierWeaponId::Knife)
+		{
+			InspectChainCount = bChainedKnifeInspect ? ((InspectChainCount + 1) % 3) : 0;
+			GestureDuration = (InspectChainCount == 0) ? 2.05f : 1.85f;
+		}
+		else
+		{
+			InspectChainCount = 0;
+			GestureDuration = 1.45f;
+		}
 		break;
 	case EFrontierHandGesture::Interact:
+		InspectChainCount = 0;
 		GestureDuration = 0.55f;
 		break;
 	default:
+		InspectChainCount = 0;
 		GestureDuration = 0.0f;
 		break;
 	}
@@ -884,13 +1119,15 @@ void AFrontierCharacter::RestoreArenaVitals(float HealthAmount, float ShieldAmou
 void AFrontierCharacter::TriggerWeaponRecoil()
 {
 	const FFrontierWeaponSpec& Spec = FrontierArsenal::GetWeaponSpec(EquippedWeaponId);
-	if (ActiveGesture == EFrontierHandGesture::ThumbsDown)
+	if (ActiveGesture != EFrontierHandGesture::None)
 	{
 		CancelHandGesture();
 	}
 	RecoilKick = FMath::Clamp(Spec.RecoilScale, 0.35f, 1.5f);
 	if (Spec.bIsMelee)
 	{
+		// 0 ms instant attack cancel of knife draw flourish
+		CancelKnifeDraw();
 		MeleeSwingAlpha = 1.0f;
 		bMeleeHeavySwing = false;
 		MeleeComboStep = (MeleeComboResetTimer > 0.0f) ? ((MeleeComboStep + 1) % 3) : 0;
@@ -939,10 +1176,12 @@ void AFrontierCharacter::TriggerMeleeHeavySwing()
 	{
 		return;
 	}
-	if (ActiveGesture == EFrontierHandGesture::ThumbsDown)
+	if (ActiveGesture != EFrontierHandGesture::None)
 	{
 		CancelHandGesture();
 	}
+	// 0 ms instant attack cancel of knife draw flourish
+	CancelKnifeDraw();
 	MeleeSwingAlpha = 1.0f;
 	bMeleeHeavySwing = true;
 	RecoilKick = 0.82f;
@@ -969,6 +1208,9 @@ void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
 	MeleeComboResetTimer = 0.0f;
 	PlungerDepressAlpha = 0.0f;
 	SwitchDrawRemaining = 0.0f;
+	CancelKnifeDraw();
+	KnifeLockRollKickDeg = 0.0f;
+	InspectChainCount = 0;
 	MuzzleFlashRemaining = 0.0f;
 	CameraFovPunchDeg = 0.0f;
 	LandDipAlpha = 0.0f;
@@ -997,6 +1239,7 @@ void AFrontierCharacter::ResetViewmodelState(bool bShowWeapon)
 			if (C4HoldMesh) C4HoldMesh->SetVisibility(false);
 			if (LeftHandMesh) LeftHandMesh->SetVisibility(false);
 			if (RightHandMesh) RightHandMesh->SetVisibility(false);
+			if (KnifeOpenHandMesh) KnifeOpenHandMesh->SetVisibility(false);
 		}
 	}
 	UpdateViewmodel(0.0f, bShowWeapon, false, 0.0f, 1.35f);
@@ -1016,13 +1259,43 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 			ActiveGesture = EFrontierHandGesture::None;
 			GestureElapsed = 0.0f;
 			GestureDuration = 0.0f;
+			InspectChainCount = 0;
 			ApplyLoadoutVisuals();
 		}
 	}
 
+	if (KnifeDrawTimer > 0.0f)
+	{
+		KnifeDrawTimer = FMath::Max(0.0f, KnifeDrawTimer - Dt);
+		const float ElapsedDraw = KnifeDrawDuration - KnifeDrawTimer;
+		if (!bKnifeDrawLockPunched && ElapsedDraw >= KnifeDrawLockSec)
+		{
+			bKnifeDrawLockPunched = true;
+			bJustKnifeDrawLocked = true;
+			const float Sign = (KnifeDrawVariant == 1) ? -1.0f : 1.0f;
+			KnifeLockRollKickDeg = (bKnifeDrawTossStyle ? 1.8f : 2.6f) * Sign;
+		}
+	}
+	KnifeLockRollKickDeg *= FMath::Exp(-Dt * 12.0f);
+
 	SwitchDrawRemaining = FMath::Max(0.0f, SwitchDrawRemaining - Dt);
 	GaitWeight = FMath::Lerp(GaitWeight, FMath::Clamp(SpeedMeters / 7.0f, 0.0f, 1.0f), 1.0f - FMath::Exp(-Dt * 12.0f));
 	GaitPhase += Dt * (1.7f + SpeedMeters * 1.36f);
+	if (bShowWeapon && IsGroundedOnFloor() && !bSliding && SpeedMeters > 1.35f)
+	{
+		const int32 CurHalfCycle = FMath::FloorToInt(GaitPhase / PI);
+		if (CurHalfCycle != LastFootstepHalfCycle)
+		{
+			LastFootstepHalfCycle = CurHalfCycle;
+			bJustStepped = true;
+			bJustSteppedSprinting = (bSprintHeld || bKeyboardSprintHeld) && SpeedMeters > 5.5f;
+			bJustSteppedCrouching = bIsCrouched;
+		}
+	}
+	else
+	{
+		LastFootstepHalfCycle = FMath::FloorToInt(GaitPhase / PI);
+	}
 
 	const bool bAllowAim = bShowWeapon && bAiming && !Spec.bIsMelee && (ActiveGesture != EFrontierHandGesture::ThumbsDown);
 	ScopeZoomAlpha = FMath::Lerp(ScopeZoomAlpha, bAllowAim ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 19.0f));
@@ -1048,7 +1321,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 	CameraFovPunchDeg *= FMath::Exp(-Dt * 14.0f);
 	LandDipAlpha *= FMath::Exp(-Dt * 11.5f);
 
-	const bool bTacticalSprintPose =
+		const bool bTacticalSprintPose =
 		bShowWeapon &&
 		(bSprintHeld || bKeyboardSprintHeld) &&
 		!bAiming &&
@@ -1057,6 +1330,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		ReloadRemainingSec <= 0.0f &&
 		RecoilKick < 0.18f &&
 		MeleeSwingAlpha < 0.05f &&
+		KnifeDrawTimer <= 0.0f &&
 		ActiveGesture == EFrontierHandGesture::None &&
 		SpeedMeters > 3.6f;
 	SprintTiltAlpha = FMath::Lerp(SprintTiltAlpha, bTacticalSprintPose ? 1.0f : 0.0f, 1.0f - FMath::Exp(-Dt * 11.0f));
@@ -1101,6 +1375,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		if (KnifeMesh) KnifeMesh->SetVisibility(bShowKnife);
 		if (LeftHandMesh) LeftHandMesh->SetVisibility(bVisible && (bThumbsDown || Spec.bShowLeftHand));
 		if (RightHandMesh) RightHandMesh->SetVisibility(bVisible && (bThumbsDown || Spec.bShowRightHand));
+		if (KnifeOpenHandMesh && !bShowKnife) KnifeOpenHandMesh->SetVisibility(false);
 
 		const float SwayRight = FMath::Sin(GaitPhase) * 0.6f * GaitWeight;
 		const float SwayUp = FMath::Cos(GaitPhase * 2.0f) * 0.35f * GaitWeight + 0.082f * FMath::Sin(GaitPhase);
@@ -1122,7 +1397,7 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 		float InspectPitch = 0.0f;
 		float InspectYaw = 0.0f;
 		float InspectRoll = 0.0f;
-		if (ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
+		if (!Spec.bIsMelee && ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
 		{
 			const float U = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
 			const float Env = FMath::Sin(PI * U);
@@ -1131,17 +1406,18 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 			InspectRoll = 22.0f * Env;
 		}
 
+		const float EffectiveDrawDip = (Spec.bIsMelee && KnifeDrawTimer > 0.0f) ? 0.0f : DrawDip;
 		const float DrawRollDeg = (EquippedWeaponId == EFrontierWeaponId::Revolver || EquippedWeaponId == EFrontierWeaponId::Knife)
-			? (24.0f * DrawDip)
-			: (-10.0f * DrawDip);
+			? (24.0f * EffectiveDrawDip)
+			: (-10.0f * EffectiveDrawDip);
 		const FVector LocalPos(
 			22.2f + AdsShiftX - KickBack,
 			14.8f + AdsShiftY - 2.2f * SprintTiltAlpha + SwayRight + GatlingRumble * 0.25f,
-			-11.6f - 8.2f * Dip - 9.0f * DrawDip - 4.2f * LandDipAlpha - 2.0f * SprintTiltAlpha + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
+			-11.6f - 8.2f * Dip - 9.0f * EffectiveDrawDip - 4.2f * LandDipAlpha - 2.0f * SprintTiltAlpha + AdsShiftZ + SwayUp + FMath::Abs(GatlingRumble) * 0.15f);
 		const FRotator LocalRot(
-			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * DrawDip - 6.5f * LandDipAlpha - 4.5f * SprintTiltAlpha + InspectPitch,
+			1.6f + RecoilPitchDeg - 16.0f * Dip - 18.0f * EffectiveDrawDip - 6.5f * LandDipAlpha - 4.5f * SprintTiltAlpha + InspectPitch,
 			-7.9f + 14.0f * SprintTiltAlpha + InspectYaw,
-			-17.8f * Dip + InspectRoll + DrawRollDeg + 14.0f * LeverFlick - 10.5f * SlideRollAlpha - 11.0f * SprintTiltAlpha + GatlingRumble);
+			-17.8f * Dip + InspectRoll + DrawRollDeg + KnifeLockRollKickDeg + 14.0f * LeverFlick - 10.5f * SlideRollAlpha - 11.0f * SprintTiltAlpha + GatlingRumble);
 
 		WeaponPivot->SetRelativeLocation(LocalPos);
 		WeaponPivot->SetRelativeRotation(LocalRot);
@@ -1155,82 +1431,259 @@ void AFrontierCharacter::UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, b
 			PlungerMesh->SetBoneTransformByName(FName(TEXT("Handle")), HandleXform, EBoneSpaces::ComponentSpace);
 		}
 
-		// Drive Knife alternating 1-2-3 combo slashes & per-skin unique F inspect flourishes
+		// Drive Knife V13.4 6-skin MEC 4-turn spin-out draw, V13.6 3-tier chainable F inspect & 1-2-3 melee slashes
 		if (bShowKnife && KnifePivot)
 		{
 			const float SwingU = 1.0f - MeleeSwingAlpha;
 			const float SlashArc = (MeleeSwingAlpha > 0.0f) ? FMath::Sin(PI * SwingU) : 0.0f;
-			float SpinYaw = 0.0f;
-			float SpinPitch = 0.0f;
-			float SpinRoll = 0.0f;
-			FVector InspectFloatOffset = FVector::ZeroVector;
-			if (ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
+
+			FVector KnifePos = Spec.MeshLocalLocation;
+			FRotator OrientRot = Spec.MeshLocalRotation;
+			float SpinRollDeg = 0.0f;
+			float TossAlpha = 0.0f;
+			float CatchAlpha = 0.0f;
+			float PivotW = 0.0f;
+
+			if (MeleeSwingAlpha > 0.0f)
 			{
-				const float U = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
-				const float SmoothU = FMath::SmoothStep(0.08f, 0.92f, U);
-				const float Env = FMath::Sin(PI * U);
+				// 1-2-3 light combo & RMB heavy dash-slash (0 ms interrupts draw/inspect)
+				float SlashSpinYaw = 0.0f;
+				if (bMeleeHeavySwing || MeleeComboStep == 2)
+				{
+					SlashSpinYaw = 360.0f * SwingU;
+				}
+				FVector SwingOffset = FVector::ZeroVector;
+				FRotator SwingRot = FRotator::ZeroRotator;
+				if (bMeleeHeavySwing)
+				{
+					SwingOffset = FVector(46.0f * SlashArc, -95.0f * SlashArc, 14.0f * SlashArc);
+					SwingRot = FRotator(-48.0f * SlashArc, -64.0f * SlashArc + SlashSpinYaw, -38.0f * SlashArc);
+				}
+				else if (MeleeComboStep == 1)
+				{
+					SwingOffset = FVector(38.0f * SlashArc, 58.0f * SlashArc, 10.0f * SlashArc);
+					SwingRot = FRotator(-32.0f * SlashArc, 62.0f * SlashArc + SlashSpinYaw, 34.0f * SlashArc);
+				}
+				else if (MeleeComboStep == 2)
+				{
+					SwingOffset = FVector(44.0f * SlashArc, -42.0f * SlashArc, 22.0f * SlashArc);
+					SwingRot = FRotator(-56.0f * SlashArc, -35.0f * SlashArc + SlashSpinYaw, -24.0f * SlashArc);
+				}
+				else
+				{
+					SwingOffset = FVector(34.0f * SlashArc, -76.0f * SlashArc, -18.0f * SlashArc);
+					SwingRot = FRotator(-48.0f * SlashArc, -64.0f * SlashArc + SlashSpinYaw, -38.0f * SlashArc);
+				}
+				KnifePos += SwingOffset;
+				OrientRot += SwingRot;
+			}
+			else if (KnifeDrawTimer > 0.0f && KnifeDrawDuration > SMALL_NUMBER)
+			{
+				// V13.4 All-6-Knives Broadside MEC 4-Turn Spin-Out Draw (exact curves from knifeDrawPose.ts)
+				const FKnifeDrawTiming Timing = GetKnifeDrawTiming(EquippedKnifeSkinId);
+				const float P = FMath::Clamp(1.0f - (KnifeDrawTimer / KnifeDrawDuration), 0.0f, 1.0f);
+				const float Pl = FMath::Min(0.90f, Timing.LockSec / Timing.DurationSec);
+				const float T = FMath::Clamp(P / FMath::Max(1e-4f, Pl), 0.0f, 1.0f);
+				const float Sp = SpinCurveV13(T);
+				const float SpinAngDeg = (1.0f - Sp) * 360.0f * static_cast<float>(Timing.Spins);
+				const float FaceOn = (P < Pl) ? (QuinticSmoothstep(0.0f, 0.08f, T) * (1.0f - QuinticSmoothstep(0.84f, 1.0f, T))) : 0.0f;
+				const float Pe = FMath::Min(Pl, (bKnifeDrawTossStyle ? 0.15f : 0.13f) / Timing.DurationSec);
+				const float EntryInv = 1.0f - SnapCurveV13(P / FMath::Max(1e-4f, Pe));
+				const float Arc = 4.0f * EntryInv * (1.0f - EntryInv);
+				const float Hop = TossParabolaV13(P, 0.0f, Pl);
+				const float Imp = CatchImpactV13(P, Pl);
+				const float Settle = DampedCatchV13(P, Pl);
+				const float MirrorSign = (!bKnifeDrawTossStyle && KnifeDrawVariant == 1) ? -1.0f : 1.0f;
+
+				TossAlpha = Hop;
+				CatchAlpha = bKnifeDrawTossStyle ? Imp : (Imp * 0.85f);
+				PivotW = FaceOn * QuinticSmoothstep(0.08f, 0.30f, TossAlpha);
+
+				// Per-skin framing (keeps full 4-turn broadside spin disc inside 16:9 viewport with zero crosshair occlusion)
+				float DepthPush = 78.0f;
+				float SideShift = -16.0f;
+				float LiftZ = 24.0f;
+				float SpinSign = -1.0f;
+				FVector EntryOffset = FVector::ZeroVector;
+				FRotator EntryRot = FRotator::ZeroRotator;
+
 				switch (EquippedKnifeSkinId)
 				{
-				case EFrontierKnifeSkinId::Butterfly:
 				case EFrontierKnifeSkinId::Karambit:
-					SpinYaw = 720.0f * SmoothU;
-					SpinRoll = 360.0f * SmoothU;
+					DepthPush = 68.0f;
+					SideShift = -18.0f;
+					LiftZ = 22.0f;
+					SpinSign = 1.0f * MirrorSign;
+					EntryOffset = FVector(-14.0f * Arc, -54.0f * EntryInv, -62.0f * EntryInv + 14.0f * Arc);
+					EntryRot = FRotator(-10.0f * EntryInv, -14.0f * EntryInv, 18.0f * EntryInv * MirrorSign);
 					break;
 				case EFrontierKnifeSkinId::Katana:
-					SpinPitch = 28.0f * Env;
-					SpinYaw = 180.0f * SmoothU;
+					DepthPush = 96.0f;
+					SideShift = -12.0f;
+					LiftZ = 24.0f;
+					SpinSign = -1.0f * MirrorSign;
+					// Iaido scabbard draw sweep from lower-left
+					EntryOffset = FVector(16.0f * EntryInv, -110.0f * EntryInv, -38.0f * EntryInv + 14.0f * Arc);
+					EntryRot = FRotator(14.0f * EntryInv, -34.0f * EntryInv, 38.0f * EntryInv);
+					break;
+				case EFrontierKnifeSkinId::Phase:
+					DepthPush = 90.0f;
+					SideShift = -14.0f;
+					LiftZ = 26.0f;
+					SpinSign = -1.0f * MirrorSign;
+					EntryOffset = FVector(-10.0f * Arc, -24.0f * EntryInv + 10.0f * Arc * MirrorSign, -68.0f * EntryInv + 18.0f * Arc);
+					EntryRot = FRotator(12.0f * EntryInv, FMath::Sin(Sp * 2.0f * PI) * 8.0f * FaceOn, 0.0f);
 					break;
 				case EFrontierKnifeSkinId::Kunai:
-					SpinRoll = 1080.0f * SmoothU;
+					DepthPush = 74.0f;
+					SideShift = -16.0f;
+					LiftZ = 26.0f;
+					SpinSign = (bKnifeDrawTossStyle ? -1.0f : 1.0f) * MirrorSign;
+					EntryOffset = FVector(-10.0f * Arc, -42.0f * EntryInv, -68.0f * EntryInv + 16.0f * Arc);
+					EntryRot = FRotator(0.0f, 16.0f * EntryInv, 0.0f);
 					break;
-				default: // Phase / Scythe harmonic flourish
-					SpinYaw = 360.0f * SmoothU;
-					SpinPitch = 18.0f * Env;
-					InspectFloatOffset = FVector(0.0f, 0.0f, 18.0f * Env);
+				case EFrontierKnifeSkinId::Scythe:
+					DepthPush = 86.0f;
+					SideShift = -14.0f;
+					LiftZ = 22.0f;
+					SpinSign = -1.0f * MirrorSign;
+					EntryOffset = FVector(-16.0f * EntryInv, 64.0f * EntryInv, -74.0f * EntryInv + 18.0f * Arc);
+					EntryRot = FRotator(-20.0f * EntryInv, 18.0f * EntryInv, -24.0f * EntryInv);
+					break;
+				case EFrontierKnifeSkinId::Butterfly:
+				default:
+					DepthPush = 78.0f;
+					SideShift = -16.0f;
+					LiftZ = 24.0f;
+					SpinSign = -1.0f * MirrorSign;
+					EntryOffset = FVector(12.0f * EntryInv, 42.0f * EntryInv * MirrorSign + 10.0f * Arc, -68.0f * EntryInv + 16.0f * Arc);
+					EntryRot = FRotator(-14.0f * EntryInv, -16.0f * EntryInv * MirrorSign, 0.0f);
 					break;
 				}
+
+				const float HopLift = (bKnifeDrawTossStyle ? 22.0f : 14.0f) * Hop;
+				const float CatchDipZ = -22.0f * CatchAlpha;
+				KnifePos += EntryOffset + FVector(DepthPush * FaceOn, SideShift * FaceOn + 6.0f * Settle, LiftZ * FaceOn + HopLift + CatchDipZ);
+
+				// Turn the knife's true broadside face normal (-Y in KnifePivot) dead-on toward camera (-X): Yaw delta -62 deg!
+				OrientRot += EntryRot + FRotator(
+					-12.0f * FaceOn - 11.0f * CatchAlpha,
+					-62.0f * FaceOn + 7.0f * Settle,
+					10.0f * FaceOn + 7.0f * Settle * MirrorSign);
+				SpinRollDeg = SpinSign * SpinAngDeg;
 			}
-			else if (bMeleeHeavySwing && MeleeSwingAlpha > 0.0f)
+			else if (ActiveGesture == EFrontierHandGesture::Inspect && GestureDuration > SMALL_NUMBER)
 			{
-				SpinYaw = 360.0f * SwingU;
-			}
-			else if (!bMeleeHeavySwing && MeleeSwingAlpha > 0.0f && MeleeComboStep == 2)
-			{
-				SpinYaw = 360.0f * SwingU;
+				// V13.6 Rock-Steady Broadside 3-Tier Chainable F-Key Knife Inspect
+				const float P = FMath::Clamp(GestureElapsed / GestureDuration, 0.0f, 1.0f);
+				const float Env = QuinticSmoothstep(0.0f, (InspectChainCount > 0 ? 0.08f : 0.12f), P) * (1.0f - QuinticSmoothstep(0.86f, 1.0f, P));
+				const float BreatheY = FMath::Sin(P * PI * 3.0f) * 2.2f * Env;
+				const float BreatheZ = FMath::Cos(P * PI * 2.0f) * 2.0f * Env;
+				const float SpinDir = (EquippedKnifeSkinId == EFrontierKnifeSkinId::Karambit || EquippedKnifeSkinId == EFrontierKnifeSkinId::Kunai) ? 1.0f : -1.0f;
+
+				const float HeroDepth = (EquippedKnifeSkinId == EFrontierKnifeSkinId::Katana || EquippedKnifeSkinId == EFrontierKnifeSkinId::Scythe) ? 90.0f : 76.0f;
+				const float HeroSide = -18.0f;
+				const float HeroLift = 24.0f;
+
+				if (InspectChainCount == 0)
+				{
+					// Tier 0 (2.05s): 360 deg MEC intro spin -> 500ms broadside Hero Frame sheen sweep -> silky return
+					const float IntroEnd = 0.34f;
+					const float IntroSpin = EaseInOutRangeV13(0.0f, IntroEnd, P);
+					const float IntroEnv = QuinticSmoothstep(0.0f, 0.07f, P) * (1.0f - QuinticSmoothstep(0.28f, 0.38f, P));
+					const float IntroArc = (P < IntroEnd) ? FMath::Sin((P / IntroEnd) * PI) : 0.0f;
+					const float HeroHold = QuinticSmoothstep(0.26f, 0.36f, P) * (1.0f - QuinticSmoothstep(0.62f, 0.76f, P));
+					const float GlintWave = FMath::Sin(FMath::Clamp((P - 0.34f) / 0.28f, 0.0f, 1.0f) * PI) * HeroHold;
+
+					KnifePos += FVector(HeroDepth * Env, HeroSide * Env + BreatheY, HeroLift * Env + 12.0f * IntroArc + BreatheZ);
+					OrientRot += FRotator(-12.0f * Env, (-62.0f + 12.0f * GlintWave) * Env, 10.0f * Env);
+					SpinRollDeg = IntroSpin * 360.0f * SpinDir;
+					TossAlpha = IntroEnv * 0.92f;
+					CatchAlpha = CatchImpactV13(P, 0.35f) * 0.55f;
+					PivotW = IntroEnv;
+				}
+				else if (InspectChainCount == 1)
+				{
+					// Tier 1 (1.85s): Rock-steady broadside 720 deg (2 full laps) centered MEC hover spin
+					const float SpinU = EaseInOutSineV13(P);
+					const float SpinEnv = QuinticSmoothstep(0.0f, 0.09f, P) * (1.0f - QuinticSmoothstep(0.88f, 1.0f, P));
+					const float HoverLift = FMath::Sin(P * PI) * 16.0f * Env;
+
+					KnifePos += FVector((HeroDepth + 6.0f) * Env, HeroSide * Env + BreatheY, (HeroLift + 6.0f) * Env + HoverLift + BreatheZ);
+					OrientRot += FRotator(-12.0f * Env, -62.0f * Env, 10.0f * Env);
+					SpinRollDeg = SpinU * 720.0f * SpinDir;
+					TossAlpha = SpinEnv * 0.95f;
+					CatchAlpha = CatchImpactV13(P, 0.88f) * 0.65f;
+					PivotW = SpinEnv;
+				}
+				else
+				{
+					// Tier 2 (1.85s): Reverse -360 deg -> gleaming mid-air pause -> forward +360 deg
+					const float BackSpin = EaseInOutRangeV13(0.0f, 0.43f, P);
+					const float FwdSpin = EaseInOutRangeV13(0.53f, 0.96f, P);
+					const float PauseGlint = QuinticSmoothstep(0.41f, 0.48f, P) * (1.0f - QuinticSmoothstep(0.49f, 0.56f, P));
+					const float SpinEnv = QuinticSmoothstep(0.0f, 0.09f, P) * (1.0f - QuinticSmoothstep(0.88f, 1.0f, P));
+					const float HoverLift = FMath::Sin(P * PI) * 18.0f * Env;
+
+					KnifePos += FVector((HeroDepth + 6.0f) * Env, HeroSide * Env + BreatheY, (HeroLift + 8.0f) * Env + HoverLift + BreatheZ);
+					OrientRot += FRotator(-12.0f * Env, (-62.0f + 12.0f * PauseGlint) * Env, 10.0f * Env);
+					SpinRollDeg = (-BackSpin * 360.0f + FwdSpin * 360.0f) * SpinDir;
+					TossAlpha = SpinEnv * 0.95f;
+					CatchAlpha = CatchImpactV13(P, 0.89f) * 0.70f;
+					PivotW = SpinEnv;
+				}
 			}
 
-			FVector SwingOffset = FVector::ZeroVector;
-			FRotator SwingRot = FRotator::ZeroRotator;
-			if (bMeleeHeavySwing)
-			{
-				SwingOffset = FVector(46.0f * SlashArc, -95.0f * SlashArc, 14.0f * SlashArc);
-				SwingRot = FRotator(-48.0f * SlashArc, -64.0f * SlashArc + SpinYaw, -38.0f * SlashArc);
-			}
-			else if (MeleeComboStep == 1)
-			{
-				SwingOffset = FVector(38.0f * SlashArc, 58.0f * SlashArc, 10.0f * SlashArc);
-				SwingRot = FRotator(-32.0f * SlashArc, 62.0f * SlashArc + SpinYaw, 34.0f * SlashArc);
-			}
-			else if (MeleeComboStep == 2)
-			{
-				SwingOffset = FVector(44.0f * SlashArc, -42.0f * SlashArc, 22.0f * SlashArc);
-				SwingRot = FRotator(-56.0f * SlashArc, -35.0f * SlashArc + SpinYaw, -24.0f * SlashArc);
-			}
-			else
-			{
-				SwingOffset = FVector(34.0f * SlashArc, -76.0f * SlashArc, -18.0f * SlashArc);
-				SwingRot = FRotator(-48.0f * SlashArc, -64.0f * SlashArc + SpinYaw, -38.0f * SlashArc);
-			}
-			SwingRot.Pitch += SpinPitch;
-			SwingRot.Roll += SpinRoll;
+			// Compose broadside quaternion spin around the mesh's true flat-face normal + conditional MEC centroid compensation
+			const FQuat RefQuat = OrientRot.Quaternion();
+			const FVector BroadsideSpinAxis = GetKnifeBroadsideAxisInPivot(EquippedKnifeSkinId);
+			const FQuat FinalQuat = (FMath::Abs(SpinRollDeg) > KINDA_SMALL_NUMBER)
+				? (RefQuat * FQuat(BroadsideSpinAxis, FMath::DegreesToRadians(SpinRollDeg)))
+				: RefQuat;
 
-			KnifePivot->SetRelativeLocation(Spec.MeshLocalLocation + SwingOffset + InspectFloatOffset);
-			KnifePivot->SetRelativeRotation(Spec.MeshLocalRotation + SwingRot);
+			// Uncompensated grip anchor for hand coupling (hand never orbits around MEC centroid)
+			const FVector HandAnchorDelta = KnifePos - Spec.MeshLocalLocation;
+			if (PivotW > KINDA_SMALL_NUMBER && FMath::Abs(SpinRollDeg) > KINDA_SMALL_NUMBER)
+			{
+				const FVector MecCenter = GetKnifeMecCenterInPivot(EquippedKnifeSkinId) * PivotW;
+				KnifePos += RefQuat.RotateVector(MecCenter) - FinalQuat.RotateVector(MecCenter);
+			}
+
+			KnifePivot->SetRelativeLocation(KnifePos);
+			KnifePivot->SetRelativeRotation(FinalQuat);
+
+			// Hand presentation: cupped open waiting right hand during airborne spin, closed grip with palm-catch recoil on catch/slash/idle
+			const bool bUseOpenHand = (MeleeSwingAlpha <= 0.0f && TossAlpha > 0.08f && KnifeOpenHandMesh != nullptr);
 			if (RightHandMesh)
 			{
-				const float HandYawMul = (MeleeComboStep == 1 && !bMeleeHeavySwing) ? 42.0f : -44.0f;
-				RightHandMesh->SetRelativeLocation(Spec.RightHandLocation + SwingOffset * 0.72f);
-				RightHandMesh->SetRelativeRotation(Spec.RightHandRotation + FRotator(-32.0f * SlashArc, HandYawMul * SlashArc, -24.0f * SlashArc));
+				RightHandMesh->SetVisibility(!bUseOpenHand);
+				if (!bUseOpenHand)
+				{
+					if (MeleeSwingAlpha > 0.0f)
+					{
+						const float HandYawMul = (MeleeComboStep == 1 && !bMeleeHeavySwing) ? 42.0f : -44.0f;
+						RightHandMesh->SetRelativeLocation(Spec.RightHandLocation + HandAnchorDelta * 0.72f);
+						RightHandMesh->SetRelativeRotation(Spec.RightHandRotation + FRotator(-32.0f * SlashArc, HandYawMul * SlashArc, -24.0f * SlashArc));
+					}
+					else
+					{
+						const FVector CatchOffset(0.0f, 0.0f, -16.0f * CatchAlpha);
+						RightHandMesh->SetRelativeLocation(Spec.RightHandLocation + HandAnchorDelta * 0.65f + CatchOffset);
+						RightHandMesh->SetRelativeRotation(Spec.RightHandRotation + FRotator(-11.0f * CatchAlpha, 0.0f, 0.0f));
+					}
+				}
+			}
+			if (KnifeOpenHandMesh)
+			{
+				KnifeOpenHandMesh->SetVisibility(bUseOpenHand);
+				if (bUseOpenHand)
+				{
+					const float OpenEase = QuinticSmoothstep(0.08f, 0.18f, TossAlpha);
+					const FVector TargetOpenPos = Spec.RightHandLocation + FVector(-6.0f, 10.0f, -24.0f - 10.0f * TossAlpha);
+					const FRotator TargetOpenRot = Spec.RightHandRotation + FRotator(16.0f * TossAlpha, -12.0f * TossAlpha, 14.0f * TossAlpha);
+					KnifeOpenHandMesh->SetRelativeLocation(FMath::Lerp(Spec.RightHandLocation + HandAnchorDelta * 0.35f, TargetOpenPos, OpenEase));
+					KnifeOpenHandMesh->SetRelativeRotation(FMath::Lerp(Spec.RightHandRotation, TargetOpenRot, OpenEase));
+				}
 			}
 		}
 
@@ -1336,6 +1789,38 @@ bool AFrontierCharacter::ConsumeJustRechargedShield()
 	if (bJustRechargedShield)
 	{
 		bJustRechargedShield = false;
+		return true;
+	}
+	return false;
+}
+
+bool AFrontierCharacter::ConsumeJustStepped(bool& OutSprinting, bool& OutCrouching)
+{
+	if (bJustStepped)
+	{
+		bJustStepped = false;
+		OutSprinting = bJustSteppedSprinting;
+		OutCrouching = bJustSteppedCrouching;
+		return true;
+	}
+	return false;
+}
+
+bool AFrontierCharacter::ConsumeJustLanded()
+{
+	if (bJustLanded)
+	{
+		bJustLanded = false;
+		return true;
+	}
+	return false;
+}
+
+bool AFrontierCharacter::ConsumeJustKnifeDrawLocked()
+{
+	if (bJustKnifeDrawLocked)
+	{
+		bJustKnifeDrawLocked = false;
 		return true;
 	}
 	return false;

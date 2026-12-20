@@ -114,6 +114,9 @@ public:
 	bool ConsumeJustDoubleJumped();
 	bool ConsumeJustBrokeShield();
 	bool ConsumeJustRechargedShield();
+	bool ConsumeJustStepped(bool& OutSprinting, bool& OutCrouching);
+	bool ConsumeJustLanded();
+	bool ConsumeJustKnifeDrawLocked();
 
 	// Stage 2 + Phase 1 multi-weapon, V1 knife & hand gesture viewmodel control
 	void UpdateViewmodel(float DeltaSeconds, bool bShowWeapon, bool bAiming, float ReloadRemainingSec, float ReloadTotalSec = 1.35f);
@@ -130,7 +133,28 @@ public:
 	void SetEquippedWeapon(EFrontierWeaponId InWeaponId);
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
-	void SetKnifeSkin(EFrontierKnifeSkinId InSkinId);
+	void SetKnifeSkin(EFrontierKnifeSkinId InSkinId, bool bTriggerDrawFlourish = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
+	void StartKnifeDrawFlourish(bool bTossStyle = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
+	void CancelKnifeDraw();
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	bool IsKnifeDrawActive() const { return KnifeDrawTimer > 0.0f && EquippedWeaponId == EFrontierWeaponId::Knife; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	float GetKnifeDrawProgress() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	bool IsKnifeOpenHandVisible() const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	int32 GetKnifeDrawVariant() const { return KnifeDrawVariant; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Arsenal")
+	int32 GetInspectChainCount() const { return InspectChainCount; }
 
 	UFUNCTION(BlueprintCallable, Category = "Frontier|Arsenal")
 	void TriggerHandGesture(EFrontierHandGesture InGesture);
@@ -286,7 +310,12 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
 	TObjectPtr<USkeletalMeshComponent> RightHandMesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Frontier|Weapon")
+	TObjectPtr<USkeletalMeshComponent> KnifeOpenHandMesh;
+
 private:
+	FVector GetKnifeMecCenterInPivot(EFrontierKnifeSkinId SkinId) const;
+	FVector GetKnifeBroadsideAxisInPivot(EFrontierKnifeSkinId SkinId) const;
 	void EnsureArsenalAssetsLoaded();
 	void ApplyLoadoutVisuals();
 	void ApplyHandMeshes(EFrontierLeftHandPose LeftPose, EFrontierRightHandPose RightPose);
@@ -318,7 +347,22 @@ private:
 	EFrontierHandGesture ActiveGesture = EFrontierHandGesture::None;
 	float GestureElapsed = 0.0f;
 	float GestureDuration = 0.0f;
+	int32 InspectChainCount = 0;
 	float SwitchDrawRemaining = 0.0f;
+	float KnifeDrawTimer = 0.0f;
+	float KnifeDrawDuration = 1.80f;
+	float KnifeDrawLockSec = 1.58f;
+	int32 KnifeDrawSeq = 0;
+	int32 KnifeDrawVariant = 0;
+	bool bKnifeDrawTossStyle = false;
+	bool bKnifeDrawLockPunched = true;
+	bool bJustKnifeDrawLocked = false;
+	float KnifeLockRollKickDeg = 0.0f;
+	int32 LastFootstepHalfCycle = 0;
+	bool bJustStepped = false;
+	bool bJustSteppedSprinting = false;
+	bool bJustSteppedCrouching = false;
+	bool bJustLanded = false;
 	float MeleeSwingAlpha = 0.0f;
 	bool bMeleeHeavySwing = false;
 	int32 MeleeComboStep = 0;

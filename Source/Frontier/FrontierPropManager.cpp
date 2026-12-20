@@ -400,6 +400,7 @@ void UFrontierPropManager::TickProps(float DeltaSeconds, AFrontierCharacter* Cha
 				if (AudioSynth)
 				{
 					AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Launch, bMuted);
+					AudioSynth->PlayJiahaoVoice(CachedWorld.Get(), EFrontierSfxCue::VoiceJet, bMuted);
 				}
 			}
 			continue;
@@ -671,6 +672,7 @@ bool UFrontierPropManager::TryGrappleFocused(AFrontierCharacter* Char, AFrontier
 	if (AudioSynth)
 	{
 		AudioSynth->PlayCue(CachedWorld.Get(), EFrontierSfxCue::Grapple, bMuted);
+		AudioSynth->PlayJiahaoVoice(CachedWorld.Get(), EFrontierSfxCue::VoiceJet, bMuted);
 	}
 	UE_LOG(LogFrontier, Log, TEXT("Grapple launched toward %s at %s"), *Anchor->GetDisplayName(), *TargetWorld.ToString());
 	return true;
