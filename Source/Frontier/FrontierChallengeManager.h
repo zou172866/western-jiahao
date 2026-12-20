@@ -112,6 +112,11 @@ public:
 	int32 GetPointBlankShotgunHitsCount() const { return PointBlankShotgunHitsCount; }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	int32 GetAirborneTrickshotsCount() const { return AirborneTrickshotsCount; }
+
+	void EvaluateAimTargetLock(AFrontierCharacter* Shooter, bool& OutTargetLocked, bool& OutHeadshotLocked) const;
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	int32 GetActiveKillFeedCount() const { return KillFeed.Num(); }
 
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
@@ -284,6 +289,7 @@ private:
 	int32 ReloadCompletionsCount = 0;
 	int32 RailMultiHitsCount = 0;
 	int32 PointBlankShotgunHitsCount = 0;
+	int32 AirborneTrickshotsCount = 0;
 	int32 ShrineTrialsCompletedCount = 0;
 	bool bActiveShrineTrial = false;
 	bool bActiveShrineWasBoss = false;

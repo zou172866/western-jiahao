@@ -1792,6 +1792,7 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	bool bAnyHit = false;
 	bool bAnyCrit = false;
 	bool bAnyKill = false;
+	const bool bAirborneTrickshot = Shooter && !Shooter->IsGroundedOnFloor() && !Spec.bIsMelee;
 	const int32 Goal = GetTotalTargets();
 
 	if (HitBolts.Num() > 0)
@@ -1860,7 +1861,15 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 				const FVector DronePos = HitDrone->GetTargetCenterWorld();
 				HitDrone->SetDroneActive(false);
 				++DronesKilledNow;
-				PushKillFeed(GetActiveWeaponShortTag(), TEXT("发条机械鸟"), false, Spec.bIsExplosive, false);
+				if (bAirborneTrickshot)
+				{
+					++AirborneTrickshotsCount;
+					bAnyCrit = true;
+				}
+				const FString BirdWepTag = bAirborneTrickshot
+					? FString::Printf(TEXT("%s·凌空"), *GetActiveWeaponShortTag())
+					: GetActiveWeaponShortTag();
+				PushKillFeed(BirdWepTag, TEXT("发条机械鸟"), false, Spec.bIsExplosive, false);
 				if (World && AFrontierCombatVfx::SpawnImpactSpark(World, DronePos, FLinearColor(1.0f, 0.78f, 0.25f, 1.0f), 42.0f, 0.22f))
 				{
 					++VfxSpawnCount;
@@ -1872,6 +1881,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			}
 		}
 		RegisterArenaKills(DronesKilledNow);
+		if (bAirborneTrickshot && DronesKilledNow > 0)
+		{
+			ShowCombatBanner(TEXT("凌空狙鸟！  ·  空中神枪精准击落!"), 2.2f, false);
+		}
 		if (!IsEnemyWaveTrack())
 		{
 			if (Cleared >= Goal)
@@ -1912,6 +1925,12 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					++PointBlankShotgunHitsCount;
 					bAnyCrit = true;
 				}
+				if (bAirborneTrickshot)
+				{
+					EffectiveBaseDmg *= 1.25f;
+					++AirborneTrickshotsCount;
+					bAnyCrit = true;
+				}
 				const int32 DisplayDmg = FMath::RoundToInt(EffectiveBaseDmg * (Ev.bHeadshot ? 2.0f : 1.0f));
 				RunTotalDamage += static_cast<float>(DisplayDmg);
 				const FVector PushDir = (Ev.Enemy->GetActorLocation() - Eye).GetSafeNormal2D();
@@ -1933,16 +1952,26 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 					MaybeSpawnEnemyDrop(Ev.Enemy, Shooter);
 					const FString FeedWepTag = bIsHeavyKnife
 						? TEXT("军刀·重斩")
-						: (bPointBlankShotgun ? TEXT("霰弹·近轰") : GetActiveWeaponShortTag());
+						: (bPointBlankShotgun
+							? TEXT("霰弹·近轰")
+							: (bAirborneTrickshot
+								? FString::Printf(TEXT("%s·凌空"), *GetActiveWeaponShortTag())
+								: GetActiveWeaponShortTag()));
 					PushKillFeed(FeedWepTag, Ev.Enemy->GetEnemyDisplayName(), Ev.bHeadshot, Spec.bIsExplosive, Ev.Enemy->IsBossEnemy());
+					if (bAirborneTrickshot && Shooter)
+					{
+						Shooter->RestoreArenaVitals(0.0f, 10.0f);
+					}
 					if (World)
 					{
 						const FLinearColor RingCol = Ev.Enemy->IsBossEnemy()
 							? FLinearColor(1.0f, 0.28f, 0.08f, 1.0f)
-							: (Ev.bHeadshot
-								? FLinearColor(1.0f, 0.88f, 0.22f, 1.0f)
-								: FLinearColor(1.0f, 0.56f, 0.16f, 1.0f));
-						const float RingRadius = Ev.Enemy->IsBossEnemy() ? 260.0f : (Ev.bHeadshot ? 145.0f : 115.0f);
+							: (bAirborneTrickshot
+								? FLinearColor(0.20f, 0.90f, 1.0f, 1.0f)
+								: (Ev.bHeadshot
+									? FLinearColor(1.0f, 0.88f, 0.22f, 1.0f)
+									: FLinearColor(1.0f, 0.56f, 0.16f, 1.0f)));
+						const float RingRadius = Ev.Enemy->IsBossEnemy() ? 260.0f : ((Ev.bHeadshot || bAirborneTrickshot) ? 145.0f : 115.0f);
 						if (AFrontierCombatVfx::SpawnShockwaveRing(World, Ev.Enemy->GetActorLocation() + FVector(0.0f, 0.0f, 22.0f), RingRadius, RingCol, 0.34f))
 						{
 							++VfxSpawnCount;
@@ -1985,8 +2014,10 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 			}
 		}
 		RegisterArenaKills(EnemiesKilledNow);
-
-		// RailRifle Collateral Penetration Callout & Electric Cyan Shockwaves when 1 rail slug pierces >= 2 enemies!
+		if (bAirborneTrickshot && EnemiesKilledNow > 0)
+		{
+			ShowCombatBanner(TEXT("凌空绝杀！  ·  空中精准击破 · 护盾 +10"), 2.4f, false);
+		}
 		if (ActiveWeaponId == EFrontierWeaponId::RailRifle && EnemyHits.Num() >= 2)
 		{
 			++RailMultiHitsCount;
@@ -2060,6 +2091,83 @@ bool UFrontierChallengeManager::TryShoot(AFrontierCharacter* Shooter, bool bMute
 	}
 
 	return true;
+}
+
+void UFrontierChallengeManager::EvaluateAimTargetLock(AFrontierCharacter* Shooter, bool& OutTargetLocked, bool& OutHeadshotLocked) const
+{
+	OutTargetLocked = false;
+	OutHeadshotLocked = false;
+	if (!Shooter)
+	{
+		return;
+	}
+	UCameraComponent* Cam = Shooter->GetFirstPersonCamera();
+	if (!Cam)
+	{
+		return;
+	}
+	const FVector Eye = Cam->GetComponentLocation();
+	const AController* Ctrl = Shooter->GetController();
+	const FVector RayDir = Ctrl ? Ctrl->GetControlRotation().Vector().GetSafeNormal() : Cam->GetForwardVector().GetSafeNormal();
+	const float MaxRange = FrontierArsenal::GetWeaponSpec(ActiveWeaponId).MaxRangeCm;
+
+	for (AFrontierEnemyActor* Enemy : Enemies)
+	{
+		if (!IsValid(Enemy) || !Enemy->IsEnemyAlive())
+		{
+			continue;
+		}
+		const FVector HeadPos = Enemy->GetHeadTargetWorld();
+		const FVector HeadDiff = HeadPos - Eye;
+		const float HeadAlong = FVector::DotProduct(HeadDiff, RayDir);
+		const float HeadR = Enemy->GetHeadHitRadiusCm();
+		if (HeadAlong > 0.0f && HeadAlong < MaxRange)
+		{
+			const FVector HeadPerp = HeadDiff - HeadAlong * RayDir;
+			if (HeadPerp.SizeSquared() <= HeadR * HeadR)
+			{
+				OutTargetLocked = true;
+				OutHeadshotLocked = true;
+				return;
+			}
+		}
+		const FVector BodyPos = Enemy->GetBodyTargetWorld();
+		const FVector BodyDiff = BodyPos - Eye;
+		const float BodyAlong = FVector::DotProduct(BodyDiff, RayDir);
+		const float BodyR = Enemy->GetBodyHitRadiusCm();
+		if (BodyAlong > 0.0f && BodyAlong < MaxRange)
+		{
+			const FVector ClosestPt = Eye + RayDir * BodyAlong;
+			const float HalfBodyH = FMath::Max(BodyR, AFrontierEnemyActor::GetEnemySpec(Enemy->GetEnemyKind()).BodyHeightCm * 0.52f);
+			if (FVector::Dist2D(ClosestPt, BodyPos) <= BodyR && FMath::Abs(ClosestPt.Z - BodyPos.Z) <= HalfBodyH)
+			{
+				OutTargetLocked = true;
+			}
+		}
+	}
+
+	if (!OutTargetLocked && bChallengeMode && !IsEnemyWaveTrack())
+	{
+		for (AFrontierDroneActor* Drone : Drones)
+		{
+			if (!IsValid(Drone) || !Drone->IsDroneActive())
+			{
+				continue;
+			}
+			const FVector Center = Drone->GetTargetCenterWorld();
+			const FVector Diff = Center - Eye;
+			const float Along = FVector::DotProduct(Diff, RayDir);
+			if (Along > 0.0f && Along < MaxRange)
+			{
+				const FVector Perp = Diff - Along * RayDir;
+				if (Perp.SizeSquared() <= HitRadiusCm * HitRadiusCm)
+				{
+					OutTargetLocked = true;
+					return;
+				}
+			}
+		}
+	}
 }
 
 void UFrontierChallengeManager::CollectScreenMarkers(

@@ -381,6 +381,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
 	float GetDirectionalHitAngleRad() const;
 
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool IsScopeTargetLocked() const { return bScopeTargetLocked; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Combat")
+	bool IsScopeHeadshotLocked() const { return bScopeHeadshotLocked; }
+
+	UFUNCTION(BlueprintPure, Category = "Frontier|Movement")
+	float GetSpeedLinesAlpha() const { return SpeedLinesAlpha; }
+
 	UFUNCTION(BlueprintPure, Category = "Frontier|Challenge")
 	UFrontierChallengeManager* GetChallengeManager() const { return ChallengeManager; }
 	const TArray<FFrontierDroneScreenMarker>& GetCachedTargetMarkers() const { return CachedTargetMarkers; }
@@ -498,6 +507,9 @@ private:
 	float LookSensitivity = 1.0f;
 	float SmoothedFps = 60.0f;
 	float MenuCameraDriftTime = 0.0f;
+	bool bScopeTargetLocked = false;
+	bool bScopeHeadshotLocked = false;
+	float SpeedLinesAlpha = 0.0f;
 
 	TArray<FFrontierDroneScreenMarker> CachedTargetMarkers;
 };

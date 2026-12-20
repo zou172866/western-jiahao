@@ -423,6 +423,30 @@ void AFrontierPlayerController::PlayerTick(float DeltaTime)
 		CachedTargetMarkers.Reset();
 	}
 
+	// Round 29: Live sniper scope target acquisition lock & peripheral high-speed kinetic streaks
+	if (Char)
+	{
+		const bool bHighSpeedMove = Char->IsSliding() || Char->IsGrappling();
+		const float TargetSpeedAlpha = bHighSpeedMove ? 1.0f : 0.0f;
+		const float BlendRate = bHighSpeedMove ? 14.0f : 8.0f;
+		SpeedLinesAlpha = FMath::Lerp(SpeedLinesAlpha, TargetSpeedAlpha, 1.0f - FMath::Exp(-BlendRate * FMath::Clamp(DeltaTime, 0.0f, 0.1f)));
+		if (ChallengeManager && Char->GetSniperScopeOverlayAlpha() > 0.35f)
+		{
+			ChallengeManager->EvaluateAimTargetLock(Char, bScopeTargetLocked, bScopeHeadshotLocked);
+		}
+		else
+		{
+			bScopeTargetLocked = false;
+			bScopeHeadshotLocked = false;
+		}
+	}
+	else
+	{
+		SpeedLinesAlpha = 0.0f;
+		bScopeTargetLocked = false;
+		bScopeHeadshotLocked = false;
+	}
+
 	if (bJustFinished && PlayMode == EFrontierPlayMode::Challenge)
 	{
 		FinishChallenge();

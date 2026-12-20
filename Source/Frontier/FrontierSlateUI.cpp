@@ -2046,6 +2046,27 @@ int32 SFrontierOverlayWidget::OnPaint(
 					DrawLineSeg(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, TickPos - Ortho * 4.0f, TickPos + Ortho * 4.0f, ReticleInk, 1.4f);
 				}
 			}
+			if (PC && PC->IsScopeTargetLocked() && Zoom > 0.55f)
+			{
+				const bool bHeadLock = PC->IsScopeHeadshotLocked();
+				const FLinearColor LockCol = bHeadLock ? FrontierPalette::Gold : FrontierPalette::HitOrange;
+				DrawDiamondOutline(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, Center, bHeadLock ? 13.0f : 11.0f, FrontierPalette::Ink, 3.6f);
+				DrawDiamondOutline(OutDrawElements, LayerId + 1, AllottedGeometry, PaintLineBuf, Center, bHeadLock ? 11.5f : 9.5f, LockCol, 2.0f);
+				const FString LockLabel = bHeadLock ? TEXT("锁定 · 爆头") : TEXT("目标锁定");
+				const FSlateFontInfo LockFont = MakeFont(12.5f, true);
+				const FVector2D MeasuredL = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(LockLabel, LockFont);
+				const float LPillW = MeasuredL.X + 24.0f;
+				const float LPillH = 26.0f;
+				const FVector2D LPillPos(Center.X - LPillW * 0.5f, Center.Y + Radius * 0.43f);
+				FSlateDrawElement::MakeBox(
+					OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(FVector2D(LPillW, LPillH), FSlateLayoutTransform(LPillPos)),
+					WhiteBrush, ESlateDrawEffect::None, FLinearColor(0.05f, 0.03f, 0.02f, 0.88f));
+				FSlateDrawElement::MakeText(
+					OutDrawElements, LayerId + 1,
+					AllottedGeometry.ToPaintGeometry(FVector2D(LPillW, LPillH), FSlateLayoutTransform(LPillPos + FVector2D(12.0f, FMath::Max(1.0f, (LPillH - MeasuredL.Y) * 0.5f - 2.0f)))),
+					LockLabel, LockFont, ESlateDrawEffect::None, LockCol);
+			}
 			if (PC && PC->IsHoldingScopeBreath())
 			{
 				const FVector2D PillSize(92.0f, 24.0f);
@@ -2060,6 +2081,24 @@ int32 SFrontierOverlayWidget::OnPaint(
 					TEXT("屏息稳狙"), MakeFont(14.0f, true), ESlateDrawEffect::None, FrontierPalette::Gold);
 			}
 			LayerId += 2;
+		}
+
+		// 1a-2. Subtle Peripheral Radial Kinetic Speed Lines during Frontier Slide & Grapple Flight
+		const float SpeedA = PC ? PC->GetSpeedLinesAlpha() : 0.0f;
+		if (SpeedA > 0.04f && Zoom < 0.5f)
+		{
+			const float HalfDiag = Center.Size();
+			const float OuterR = HalfDiag * 0.98f;
+			const float InnerR = HalfDiag * 0.77f;
+			const float AnglesDeg[10] = { -162.0f, -148.0f, -134.0f, -46.0f, -32.0f, -18.0f, 18.0f, 36.0f, 144.0f, 162.0f };
+			const FLinearColor StreakCol(0.95f, 0.92f, 0.84f, FMath::Clamp(SpeedA * 0.42f, 0.0f, 0.45f));
+			for (int32 si = 0; si < 10; ++si)
+			{
+				const float Rad = FMath::DegreesToRadians(AnglesDeg[si]);
+				const FVector2D Dir(FMath::Cos(Rad), FMath::Sin(Rad));
+				DrawLineSeg(OutDrawElements, LayerId, AllottedGeometry, PaintLineBuf, Center + Dir * InnerR, Center + Dir * OuterR, StreakCol, 2.0f);
+			}
+			++LayerId;
 		}
 
 		// Convert viewport pixel coordinates to local Slate space cleanly across any resolution & DPI curve

@@ -46,6 +46,7 @@ SUITES = [
     ("opt_r26_hud", "test_opt_round26_hud_portrait.py", "opt_round26_hud_portrait_report.json"),
     ("opt_r27_perf", "test_opt_round27_polish_perf.py", "opt_round27_polish_perf_report.json"),
     ("opt_r28_deflect", "test_opt_round28_deflect_dodge.py", "opt_round28_deflect_dodge_report.json"),
+    ("opt_r29_air", "test_opt_round29_air_scope_speed.py", "opt_round29_air_scope_speed_report.json"),
 ]
 
 
